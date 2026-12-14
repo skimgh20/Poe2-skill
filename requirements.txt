@@ -1,0 +1,10 @@
+# PoE2 듀얼리스트 도우미
+#
+# 앱은 Python 3.12 표준 라이브러리 + tkinter 만 사용합니다 (실행에 필요한 외부 패키지 없음).
+# 아래 항목은 Windows .exe 를 만드는 PyInstaller 뿐입니다.
+#
+# 이 파일은 GitHub Actions(actions/setup-python 의 cache: pip)가
+# 의존성 파일을 찾지 못해 "No file in ... matched to [**/requirements.txt or **/pyproject.toml]"
+# 로 즉시 실패하는 것을 막는 역할도 합니다.
+
+pyinstaller>=6.0
