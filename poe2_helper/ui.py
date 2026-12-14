@@ -3,10 +3,13 @@
 
 구성
 ----
-* 상단: 항상 위 / 미니 모드 / 투명도
+* 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / 항상 위 / 미니 모드 / 투명도
 * 직업 선택(⚔️ 듀얼리스트 / 🔮 위치) → 그 직업의 빌드 선택 → 액트 탭(4구간)
   → 스킬·정신력·콤보·패시브·승천·장비 패널
 * 하단: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
+  — 감별 OFF 면 이 패널을 접어 빌드 가이드만 남긴다.
+* Windows 에서는 전역 F9 단축키(poe2_helper/hotkey.py, 표준 라이브러리 ctypes)로
+  게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
 
 이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
 동작한다. 파서/평가/텍스트 조립 로직은 별도 모듈에 있어 tkinter 없이 테스트된다.
@@ -22,6 +25,7 @@ from typing import List, Optional, Tuple
 
 from . import data
 from . import evaluate as evaluator
+from . import hotkey as hotkeys
 from . import items, present, samples
 from .evaluate import Evaluation
 
@@ -41,6 +45,9 @@ ORANGE = "#E08A5A"
 
 APP_TITLE = "PoE2 빌드 도우미 (듀얼리스트 · 위치)"
 POLL_MS = 500
+HOTKEY_POLL_MS = 100      # 전역 F9 감지 큐를 확인하는 주기
+EVAL_ON_TEXT = "🔍 감별 ON (F9)"
+EVAL_OFF_TEXT = "🔍 감별 OFF (F9)"
 
 
 def _settings_path() -> str:
@@ -107,10 +114,15 @@ class DuelistHelperApp:
 
         self._last_clip = ""
         self._poll_job: Optional[str] = None
+        self._hotkey_job: Optional[str] = None
         self._full_geometry: Optional[str] = None
+        self._closing = False
         self.mini = False
         self.last_eval: Optional[Evaluation] = None
         self.last_item_text = ""
+        # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
+        self.eval_on = bool(self.settings.get("eval_on", True))
+        self.hotkey: Optional[hotkeys.GlobalHotkey] = None
 
         self.family = _pick_font(root)
         self._init_window()
@@ -118,6 +130,9 @@ class DuelistHelperApp:
         self._build_mini_ui()
         self._apply_topmost()
         self._apply_opacity()
+        # 저장된 상태 반영: 시작할 때는 사용자가 꺼 둔 자동 감지 값을 덮어쓰지 않는다.
+        self._apply_eval_state(announce=False, sync_auto=False)
+        self._setup_hotkey()
         self.refresh_stage()
         self._render_item_hint()
         self._poll_clipboard()
@@ -188,6 +203,17 @@ class DuelistHelperApp:
         mini = self._button(bar, "◻ 미니", self.toggle_mini, font_size=9)
         mini.grid(row=0, column=2, padx=(4, 8))
 
+        # 한 번에 감별 ON/OFF — 맨 위에 폭을 꽉 채운 버튼으로 두어 바로 누를 수 있게.
+        self.eval_toggle_btn = tk.Button(
+            bar, text=EVAL_ON_TEXT, command=self.toggle_eval,
+            font=(self.family, 10, "bold"), bg=GOLD, fg=BG,
+            activebackground=GOLD_LIGHT, activeforeground=BG, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=GOLD_LIGHT, highlightcolor=GOLD_LIGHT,
+            padx=8, pady=6, cursor="hand2",
+        )
+        self.eval_toggle_btn.grid(row=1, column=0, columnspan=3, sticky="ew",
+                                  padx=8, pady=(0, 8))
+
     def _make_opacity_row(self, parent) -> None:
         row = tk.Frame(parent, bg=BG)
         row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
@@ -205,6 +231,10 @@ class DuelistHelperApp:
             sliderrelief="flat", sliderlength=18, width=10,
         )
         scale.grid(row=0, column=1, sticky="ew", padx=8)
+
+        self.hotkey_label = tk.Label(row, text="⌨ F9", bg=BG, fg=DIM,
+                                     font=(self.family, 8))
+        self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
 
     def _make_class_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 직업 ", bg=BG_PANEL, fg=GOLD,
@@ -356,6 +386,7 @@ class DuelistHelperApp:
         wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=(4, 4))
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
+        self.item_panel = wrap          # 감별 OFF 때 grid_remove 로 접는다
 
         head = tk.Frame(wrap, bg=BG)
         head.grid(row=0, column=0, sticky="ew", pady=(4, 3))
@@ -412,8 +443,12 @@ class DuelistHelperApp:
                                      font=(self.family, 9, "bold"))
         self.mini_verdict.grid(row=0, column=2, padx=6)
 
+        self.mini_eval_btn = self._button(self.mini_bar, "🔍 감별 ON", self.toggle_eval,
+                                          font_size=8)
+        self.mini_eval_btn.grid(row=0, column=3, padx=(2, 2), pady=4)
+
         expand = self._button(self.mini_bar, "▣ 펼치기", self.toggle_mini, font_size=8)
-        expand.grid(row=0, column=3, padx=(2, 8), pady=4)
+        expand.grid(row=0, column=4, padx=(2, 8), pady=4)
 
     def _update_mini_label(self) -> None:
         text = present.mini_text(self.build_id, self.stage_key, None)
@@ -467,6 +502,135 @@ class DuelistHelperApp:
     def _on_auto_toggle(self) -> None:
         state = "켜짐" if self.auto_clip_var.get() else "꺼짐"
         self._set_status(f"자동 감지 {state} · 0.5초 간격")
+
+    # ------------------------------------------------------------------ 감별 ON/OFF
+    def toggle_eval(self, event=None) -> str:
+        """버튼·F9 로 부르는 한 번에 켜기/끄기."""
+        self.set_eval_enabled(not self.eval_on)
+        return "break"
+
+    def set_eval_enabled(self, on, *, announce: bool = True) -> None:
+        self.eval_on = bool(on)
+        self._apply_eval_state(announce=announce)
+
+    def _apply_eval_state(self, *, announce: bool = True, sync_auto: bool = True) -> None:
+        """eval_on 값에 맞춰 자동 감지·패널 표시·버튼 표시를 한 번에 맞춘다."""
+        if self.eval_on:
+            if sync_auto:
+                self.auto_clip_var.set(True)
+            self._show_item_panel()
+        else:
+            self.auto_clip_var.set(False)
+            self._hide_item_panel()
+        self._paint_eval_buttons()
+        if announce:
+            self._set_status(self._eval_status_text())
+
+    def _show_item_panel(self) -> None:
+        panel = getattr(self, "item_panel", None)
+        if panel is None:
+            return
+        try:
+            self.full.rowconfigure(6, weight=2)
+            panel.grid()             # grid_remove 로 기억된 옵션으로 다시 붙는다
+        except Exception:
+            pass
+
+    def _hide_item_panel(self) -> None:
+        panel = getattr(self, "item_panel", None)
+        if panel is None:
+            return
+        try:
+            panel.grid_remove()
+            self.full.rowconfigure(6, weight=0)   # 숨은 행에 공간이 남지 않게
+        except Exception:
+            pass
+
+    def _paint_eval_buttons(self) -> None:
+        """ON=금색(강조) / OFF=흐린 색으로 글자와 색을 함께 바꿔 준다."""
+        main = getattr(self, "eval_toggle_btn", None)
+        mini = getattr(self, "mini_eval_btn", None)
+        main_text = EVAL_ON_TEXT if self.eval_on else EVAL_OFF_TEXT
+        mini_text = "🔍 감별 ON" if self.eval_on else "🔍 감별 OFF"
+        bg = GOLD if self.eval_on else BG_ALT
+        fg = BG if self.eval_on else DIM
+        edge = GOLD_LIGHT if self.eval_on else "#2A3040"
+        active = GOLD_LIGHT if self.eval_on else BG_ALT
+        for btn, text in ((main, main_text), (mini, mini_text)):
+            if btn is None:
+                continue
+            try:
+                btn.configure(text=text, bg=bg, fg=fg, highlightbackground=edge,
+                              activebackground=active)
+            except Exception:
+                pass
+
+    def _hotkey_mode_text(self) -> str:
+        if self.hotkey is not None and self.hotkey.registered:
+            return "전역"
+        return "창 안에서만"
+
+    def _eval_status_text(self) -> str:
+        if self.eval_on:
+            return (f"감별 ON · Ctrl+C 자동 감지 · 0.5초 · "
+                    f"F9 {self._hotkey_mode_text()}")
+        return (f"감별 OFF · 패널 숨김(빌드 가이드만) · "
+                f"F9 로 다시 켜기({self._hotkey_mode_text()})")
+
+    # ------------------------------------------------------------------ 전역 F9
+    def _setup_hotkey(self) -> None:
+        """전역 F9 등록 + 창 안 <F9> 바인딩(둘 다 같은 토글)."""
+        self.hotkey = hotkeys.GlobalHotkey()
+        try:
+            self.hotkey.register()
+        except Exception as exc:               # 어떤 예외도 앱을 죽이지 않는다
+            self.hotkey.error = f"단축키 초기화 실패: {exc}"
+        try:
+            self.root.bind("<F9>", self.on_f9_key)
+        except Exception:
+            pass
+        self._update_hotkey_label()
+        self._set_status(self._eval_status_text())
+        self._schedule_hotkey_poll()
+
+    def _update_hotkey_label(self) -> None:
+        label = getattr(self, "hotkey_label", None)
+        if label is None:
+            return
+        ready = self.hotkey is not None and self.hotkey.registered
+        try:
+            label.configure(text="⌨ F9 전역" if ready else "⌨ F9 창 안",
+                            fg=GOLD_LIGHT if ready else ORANGE)
+        except Exception:
+            pass
+
+    def _schedule_hotkey_poll(self) -> None:
+        if self._closing:
+            return
+        try:
+            self._hotkey_job = self.root.after(HOTKEY_POLL_MS, self._poll_hotkey)
+        except Exception:
+            self._hotkey_job = None
+
+    def _poll_hotkey(self) -> None:
+        """after() 로 도는 확인 — 워커 스레드가 쌓은 입력만 꺼낸다(위젯은 여기서만)."""
+        if self._closing:
+            return
+        self._schedule_hotkey_poll()
+        try:
+            pressed = self.hotkey is not None and self.hotkey.poll()
+        except Exception:
+            pressed = False
+        if pressed:
+            self.on_f9_hotkey()
+
+    def on_f9_hotkey(self) -> None:
+        """전역 F9 가 눌렸을 때(워커 스레드 → UI 스레드)."""
+        self.toggle_eval()
+
+    def on_f9_key(self, event=None) -> str:
+        """창 안 <F9> 바인딩. 전역 등록이 실패해도 이것으로 동작한다."""
+        return self.toggle_eval(event)
 
     # ------------------------------------------------------------------ 렌더링
     def _render(self, widget: tk.Text, lines: List[Tuple[str, str]]) -> None:
@@ -575,7 +739,7 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 클립보드 폴링
     def _poll_clipboard(self) -> None:
         self._poll_job = self.root.after(POLL_MS, self._poll_clipboard)
-        if not self.auto_clip_var.get():
+        if not self.eval_on or not self.auto_clip_var.get():
             return
         try:
             text = self.root.clipboard_get()
@@ -591,9 +755,18 @@ class DuelistHelperApp:
 
     # ------------------------------------------------------------------ 종료
     def on_close(self) -> None:
+        self._closing = True
+        for job in (self._poll_job, self._hotkey_job):
+            try:
+                if job is not None:
+                    self.root.after_cancel(job)
+            except Exception:
+                pass
+        self._poll_job = None
+        self._hotkey_job = None
         try:
-            if self._poll_job is not None:
-                self.root.after_cancel(self._poll_job)
+            if self.hotkey is not None:
+                self.hotkey.close()          # UnregisterHotKey
         except Exception:
             pass
         geometry = self._full_geometry if self.mini else self.root.geometry()
@@ -604,6 +777,7 @@ class DuelistHelperApp:
             "topmost": bool(self.topmost_var.get()),
             "opacity": int(self.opacity_var.get()),
             "auto_clip": bool(self.auto_clip_var.get()),
+            "eval_on": bool(self.eval_on),
             "geometry": geometry,
         })
         self.root.destroy()

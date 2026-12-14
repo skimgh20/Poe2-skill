@@ -45,25 +45,32 @@ class _Widget:
         self.children = []
         self._after = []
         self._clip = ""
+        self._mapped = False      # grid/pack 등으로 실제로 배치됐는지
+        self.bindings = {}
         self._text_content = kw.get("text", "")
         if master is not None and hasattr(master, "children"):
             master.children.append(self)
 
     # 배치
     def grid(self, *a, **k):
+        self._mapped = True
         return self
 
     def pack(self, *a, **k):
+        self._mapped = True
         return self
 
     def grid_forget(self):
-        pass
+        self._mapped = False
 
     def pack_forget(self):
-        pass
+        self._mapped = False
 
     def grid_remove(self):
-        pass
+        self._mapped = False
+
+    def winfo_ismapped(self):
+        return 1 if self._mapped else 0
 
     # 설정
     def configure(self, **kw):
@@ -76,14 +83,27 @@ class _Widget:
     def cget(self, key):
         return self.options.get(key)
 
-    def bind(self, *a, **k):
+    def bind(self, sequence=None, func=None, *a, **k):
+        if sequence is not None:
+            self.bindings[sequence] = func
         return "bind-id"
 
+    def event_generate(self, sequence, **kw):
+        """바인딩된 핸들러를 흔들어 본다(테스트용)."""
+        handler = self.bindings.get(sequence)
+        if handler is None:
+            return None
+        return handler(types.SimpleNamespace(widget=self, keysym=sequence))
+
     def columnconfigure(self, *a, **k):
-        pass
+        key = a[0] if a else None
+        self.colcfg = getattr(self, "colcfg", {})
+        self.colcfg[key] = dict(k)
 
     def rowconfigure(self, *a, **k):
-        pass
+        key = a[0] if a else None
+        self.rowcfg = getattr(self, "rowcfg", {})
+        self.rowcfg[key] = dict(k)
 
     def winfo_children(self):
         return list(self.children)

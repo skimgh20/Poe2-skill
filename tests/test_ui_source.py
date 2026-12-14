@@ -60,11 +60,18 @@ class UiSourceTest(unittest.TestCase):
             "builds_for_class",    # 직업별 빌드 필터
             "class_choices",       # 직업 목록
             "PoE2 빌드 도우미 (듀얼리스트 · 위치)",  # 창 제목
+            "toggle_eval",         # 감별 ON/OFF 버튼
+            "set_eval_enabled",    # 감별 상태 적용
+            "_hide_item_panel",    # 감별 패널 접기
+            "grid_remove",         # 패널 숨김
+            "on_f9_key",           # 창 안 F9
+            "GlobalHotkey",        # 전역 F9 등록
+            "eval_on",             # 설정 저장
         ):
             self.assertIn(token, source, f"UI 에서 '{token}' 를 찾지 못했습니다")
 
     def test_engine_modules_do_not_import_tkinter(self):
-        for name in ("items", "evaluate", "present", "data", "samples"):
+        for name in ("items", "evaluate", "present", "data", "samples", "hotkey"):
             path = os.path.join(ROOT, "poe2_helper", name + ".py")
             with open(path, "r", encoding="utf-8") as fh:
                 source = fh.read()
