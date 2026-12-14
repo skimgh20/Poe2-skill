@@ -266,13 +266,17 @@ class DuelistHelperApp:
                 btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT)
 
     def _clear_children(self, frame) -> None:
-        for child in list(getattr(frame, "children", [])):
+        """프레임의 자식 위젯을 모두 없앤다.
+
+        tkinter 에서 frame.children 은 내부 dict({위젯이름: 위젯})이므로
+        직접 비우거나 다른 형으로 덮어쓰면 다음 위젯 생성 시
+        _setup 에서 TypeError 가 난다. 표준 방식(winfo_children + destroy)만 쓴다.
+        """
+        for child in list(frame.winfo_children()):
             try:
                 child.destroy()
             except Exception:
                 pass
-        if hasattr(frame, "children"):
-            frame.children = []
 
     def _make_build_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 빌드 ", bg=BG_PANEL, fg=GOLD,

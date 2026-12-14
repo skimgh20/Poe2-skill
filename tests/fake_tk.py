@@ -42,14 +42,27 @@ class _Widget:
     def __init__(self, master=None, **kw):
         self.master = master
         self.options = dict(kw)
-        self.children = []
+        # 실제 tkinter 와 같이 master.children 은 {위젯이름: 위젯} dict 이다.
+        self.children: dict = {}
+        self._name = None
         self._after = []
         self._clip = ""
         self._mapped = False      # grid/pack 등으로 실제로 배치됐는지
         self.bindings = {}
         self._text_content = kw.get("text", "")
         if master is not None and hasattr(master, "children"):
-            master.children.append(self)
+            self._register(master)
+
+    def _register(self, master) -> None:
+        """tkinter 처럼 master.children[고유이름] = self 로 등록한다."""
+        base = "!" + type(self).__name__.lower()
+        name = base
+        n = 1
+        while name in master.children:
+            n += 1
+            name = f"{base}{n}"
+        master.children[name] = self
+        self._name = name
 
     # 배치
     def grid(self, *a, **k):
@@ -106,7 +119,7 @@ class _Widget:
         self.rowcfg[key] = dict(k)
 
     def winfo_children(self):
-        return list(self.children)
+        return list(self.children.values())
 
     def winfo_width(self):
         return 480
@@ -115,7 +128,16 @@ class _Widget:
         return 820
 
     def destroy(self):
-        pass
+        for child in list(self.children.values()):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        master = self.master
+        if master is not None and hasattr(master, "children"):
+            for key, value in list(master.children.items()):
+                if value is self:
+                    del master.children[key]
 
     def after(self, ms, func=None, *a):
         self._after.append((ms, func))
