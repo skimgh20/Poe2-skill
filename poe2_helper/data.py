@@ -113,7 +113,7 @@ ARCTIC = {
                        ["격노 I (Rage I)", "빠른 공격 I (Rapid Attacks I)"],
                        "아주 초반 격노 수급용. 모래 휩쓸기가 나오면 교체."),
                 _skill("위협 (Intimidate)", "보스 오프너",
-                       ["불굴 (Tireless)"],
+                       ["끈기 (Tireless)"],
                        "레벨 7 해금. 다음 공격 2회를 강화한다."),
             ],
             "spirit": [
@@ -159,7 +159,7 @@ ARCTIC = {
                 _skill("충전 베기 (Charged Slash)", "보스 보조",
                        ["원소 병기 I (Elemental Armament I)", "격노 I (Rage I)"]),
                 _skill("위협 (Intimidate)", "보스 오프너",
-                       ["지옥불 강화* (Infernal Empowerment)", "불굴 (Tireless)"]),
+                       ["지옥불 강화* (Infernal Empowerment)", "끈기 (Tireless)"]),
             ],
             "spirit": [
                 "재의 전령 (Herald of Ash) — 원소 병기 II + 범위 확대 I 연결.",
@@ -403,7 +403,7 @@ BLEED = {
                 _skill("내장 적출 (Eviscerate)", "선택 버스트",
                        ["급성장 II (Burgeon II)", "근접 전투 I (Close Combat I)"]),
                 _skill("위협 (Intimidate)", "보조",
-                       ["불굴 (Tireless)", "두 번째 바람 I* (Second Wind I)"]),
+                       ["끈기 (Tireless)", "두 번째 바람 I* (Second Wind I)"]),
             ],
             "spirit": [
                 "피의 전령 (Herald of Blood) + 광폭 (Berserk) 준비.",
@@ -508,7 +508,7 @@ KNIGHT = {
                        "젬 등급 3. 균열에 매장된 칼날을 남긴다."),
                 _skill("칼날 내리꽂기 (Blade Plunge)", "보스 보조", [],
                        "젬 등급 5. 균열 위에 쓰면 함께 폭발한다."),
-                _skill("위협 (Intimidate)", "보스 오프너", ["불굴 (Tireless)"]),
+                _skill("위협 (Intimidate)", "보스 오프너", ["끈기 (Tireless)"]),
             ],
             "spirit": ["재의 전령 (Herald of Ash) — 정신력 30 확보 후."],
             "combo": [
@@ -589,7 +589,7 @@ KNIGHT = {
                        ["방어구 철거자 I (Armour Demolisher I)"],
                        "막기 기반 방어. 방어구를 부수는 보조와 함께 쓰면 나이트에 잘 맞는다."),
                 _skill("피의 전령 (Herald of Blood)", "정신력 젬", []),
-                _skill("위협 (Intimidate)", "보조", ["불굴 (Tireless)"]),
+                _skill("위협 (Intimidate)", "보조", ["끈기 (Tireless)"]),
             ],
             "spirit": [
                 "전쟁 깃발 (War Banner) + 피의 전령 (Herald of Blood).",
@@ -690,7 +690,7 @@ CHARGED = {
                 _skill("피 묻은 칼날 (Bloodied Blade)", "준비 태세·격노",
                        ["격노 I (Rage I)", "빠른 공격 I (Rapid Attacks I)"],
                        "눌러서 유지하면 준비 태세가 되고 격노가 쌓인다. 젬 레벨은 올리지 않아도 된다(마나만 늘어난다)."),
-                _skill("위협 (Intimidate)", "보스 오프너", ["불굴 (Tireless)"],
+                _skill("위협 (Intimidate)", "보스 오프너", ["끈기 (Tireless)"],
                        "레벨 6. 다음 타격 2회를 강화한다."),
                 _skill("대지 분리 (Earthrend)", "매장 검 보조", ["원소 병기 I (Elemental Armament I)"],
                        "레벨 6. 준비 태세에서 쓰면 땅에 검을 심고, 다음 충전 베기가 그것들을 함께 터뜨린다."),
@@ -732,7 +732,7 @@ CHARGED = {
                 _skill("모래 휩쓸기 (Sand Scour)", "격노 수급", ["범위 확대 I (Magnified Area I)"],
                        "휠클릭 이동 방향 반대로 튕기듯 쓰면 격노가 빨리 찬다."),
                 _skill("위협 (Intimidate)", "보스 오프너",
-                       ["지옥불의 강화 (Infernal Empowerment)", "불굴 (Tireless)"]),
+                       ["지옥불의 강화 (Infernal Empowerment)", "끈기 (Tireless)"]),
                 _skill("전쟁 깃발 (War Banner)", "정신력 젬", [],
                        "레벨 10. 영광 100을 모아 설치하면 공격 피해 25% 증폭·공격 속도 25% 증가."),
             ],
@@ -781,7 +781,7 @@ CHARGED = {
                 _skill("메아리치는 타격 (Echoing Strikes)", "버스트",
                        ["고조된 충전 (Heightened Charges)", "새로운 활력 III (Second Wind III)"]),
                 _skill("위협 (Intimidate)", "보조",
-                       ["불굴 (Tireless)", "지옥불의 강화 (Infernal Empowerment)"]),
+                       ["끈기 (Tireless)", "지옥불의 강화 (Infernal Empowerment)"]),
             ],
             "spirit": [
                 "재의 전령 (Herald of Ash) — 강한 적 처치 시 폭발.",
