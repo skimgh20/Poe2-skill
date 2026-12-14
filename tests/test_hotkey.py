@@ -10,8 +10,10 @@
 """
 
 import ast
+import ctypes
 import os
 import time
+import types
 import unittest
 
 import sys
@@ -151,6 +153,78 @@ class HotkeyWindowsTest(unittest.TestCase):
         hk = hotkey.GlobalHotkey(platform="win32")
         hk.close()
         self.assertFalse(hk.registered)
+
+
+class WindowsHotkeyApiTest(unittest.TestCase):
+    """ctypes 어댑터(진짜 Windows 경로)를 가짜 user32 로 검사한다."""
+
+    def setUp(self):
+        self.fake = FakeUser32()
+        self._had_windll = hasattr(ctypes, "windll")
+        self._saved = getattr(ctypes, "windll", None)
+        ctypes.windll = types.SimpleNamespace(user32=self.fake)
+
+    def tearDown(self):
+        if self._had_windll:
+            ctypes.windll = self._saved
+        else:
+            del ctypes.windll
+
+    def test_register_uses_hotkey_constants(self):
+        api = hotkey.WindowsHotkeyApi()
+        self.assertTrue(api.register(hotkey.HOTKEY_ID, hotkey.VK_F9))
+        kind, hwnd, hotkey_id, mods, vk = self.fake.calls[0]
+        self.assertEqual(kind, "register")
+        self.assertIsNone(hwnd)                      # hWnd = NULL (스레드 큐)
+        self.assertEqual(hotkey_id, hotkey.HOTKEY_ID)
+        self.assertEqual(mods, hotkey.MOD_NOREPEAT)
+        self.assertEqual(vk, hotkey.VK_F9)
+
+    def test_register_failure_returns_false(self):
+        self.fake.register_ok = False
+        self.assertFalse(hotkey.WindowsHotkeyApi().register(hotkey.HOTKEY_ID, hotkey.VK_F9))
+
+    def test_poll_picks_only_our_wm_hotkey(self):
+        self.fake.messages = [(hotkey.WM_HOTKEY, hotkey.HOTKEY_ID + 1),   # 다른 핫키
+                              (0x0100, hotkey.HOTKEY_ID),               # 다른 메시지
+                              (hotkey.WM_HOTKEY, hotkey.HOTKEY_ID)]     # 우리 F9
+        api = hotkey.WindowsHotkeyApi()
+        self.assertTrue(api.poll(hotkey.HOTKEY_ID))
+        self.assertFalse(api.poll(hotkey.HOTKEY_ID))   # 큐를 다 비웠다
+
+    def test_poll_without_messages(self):
+        self.assertFalse(hotkey.WindowsHotkeyApi().poll(hotkey.HOTKEY_ID))
+
+    def test_unregister_calls_user32(self):
+        api = hotkey.WindowsHotkeyApi()
+        api.unregister(hotkey.HOTKEY_ID)
+        self.assertEqual(self.fake.calls[-1], ("unregister", None, hotkey.HOTKEY_ID))
+
+
+class FakeUser32:
+    """user32.dll 의 RegisterHotKey/PeekMessageW/UnregisterHotKey 대역."""
+
+    def __init__(self):
+        self.register_ok = True
+        self.messages = []       # [(message, wParam), ...]
+        self.calls = []
+
+    def RegisterHotKey(self, hwnd, hotkey_id, mods, vk):
+        self.calls.append(("register", hwnd, hotkey_id, mods, vk))
+        return 1 if self.register_ok else 0
+
+    def UnregisterHotKey(self, hwnd, hotkey_id):
+        self.calls.append(("unregister", hwnd, hotkey_id))
+        return 1
+
+    def PeekMessageW(self, msg_ref, hwnd, msg_min, msg_max, flags):
+        if not self.messages:
+            return 0
+        message, wparam = self.messages.pop(0)
+        msg = msg_ref._obj          # ctypes.byref(MSG) 가 가리키는 구조체
+        msg.message = message
+        msg.wParam = wparam
+        return 1
 
 
 class HotkeySourceTest(unittest.TestCase):

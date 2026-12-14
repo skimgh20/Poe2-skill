@@ -143,7 +143,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**131개 테스트 100% 통과** 기준입니다.
+**136개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -154,7 +154,7 @@ python -m unittest discover -s tests -v
 | `tests/test_ui_source.py` | UI 문법/표준 라이브러리만 사용/필수 기능(직업 선택·감별 토글·F9) 존재 |
 | `tests/test_ui_smoke.py` | 가짜 tkinter 로 앱 생성·**직업 전환·빌드 필터**·미니 모드·자동 감지·설정 저장 검증 |
 | `tests/test_ui_eval_toggle.py` | **감별 ON/OFF 버튼** — 패널 접기/펴기, 자동 감지 연동, 미니 버튼, 창 안 `<F9>`, 전역 F9 감지 경로, 전역 등록 실패 폴백, OFF 상태 저장/복원 |
-| `tests/test_hotkey.py` | **전역 F9 모듈** — 비-Windows/등록 실패/예외 시 우아한 실패, 워커 스레드 감지→poll, 종료 시 `UnregisterHotKey`, 표준 라이브러리만 사용 |
+| `tests/test_hotkey.py` | **전역 F9 모듈** — 비-Windows/등록 실패/예외 시 우아한 실패, 워커 스레드 감지→poll, 종료 시 `UnregisterHotKey`, `ctypes` 어댑터(가짜 user32 로 `RegisterHotKey` 인자·`WM_HOTKEY` 판별 검증), 표준 라이브러리만 사용 |
 
 > 샌드박스(리눅스, Tk 없음)에서는 실제 창을 띄울 수 없어 `test_ui_smoke.py`·`test_ui_eval_toggle.py` 가
 > tkinter 스텁으로 UI 배선을 검사합니다(전역 F9 도 가짜 Win32 api 로 검사 — 호스트 OS 와 무관).
@@ -200,7 +200,7 @@ poe2-duelist-helper/
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 131개
+├─ tests/                  # unittest 136개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md
