@@ -3,6 +3,10 @@
 
 점수는 (속성 기여 + 기본 수치 기여) / (슬롯 최대치) 로 정규화하고,
 빌드별 가중치와 '핵심 옵션 누락' 개수로 등급을 보정한다.
+
+가중치 표는 직업별로 나뉜다.
+* ``WEIGHTS``        — 듀얼리스트(검·방패·근접 방어구 중심)
+* ``WITCH_WEIGHTS``  — 위치(마법봉·셉터·지팡이·집중구·주문/소환수 속성)
 """
 
 from __future__ import annotations
@@ -108,6 +112,101 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# 위치(마법 사용자) 가중치
+# ---------------------------------------------------------------------------
+WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
+    "wand": {
+        "spell_pct": (10, 25), "spell_chaos_pct": (9, 20), "spell_phys_pct": (9, 25),
+        "spell_fire_pct": (7, 20), "spell_cold_pct": (7, 20), "spell_lightning_pct": (7, 20),
+        "cast_speed": (8, 12), "spell_skills": (11, 1), "chaos_spell_skills": (11, 1),
+        "phys_spell_skills": (10, 1), "chaos_pct": (7, 25), "dot_pct": (7, 15),
+        "adds_chaos": (6, 20), "spell_crit": (5, 20), "mana": (4, 60), "life": (3, 70),
+    },
+    "sceptre": {
+        "minion_skills": (14, 2), "minion_damage": (9, 25), "minion_life": (6, 40),
+        "minion_speed": (5, 10), "minion_command": (5, 20), "spirit": (7, 30),
+        "spirit_pct": (6, 20), "spell_pct": (8, 25), "cast_speed": (7, 12),
+        "life": (3, 70), "all_res": (4, 12),
+    },
+    "staff": {
+        "spell_phys_pct": (10, 25), "spell_pct": (10, 25), "phys_spell_skills": (11, 1),
+        "spell_skills": (11, 1), "cast_speed": (8, 12), "spell_chaos_pct": (9, 20),
+        "chaos_pct": (7, 25), "dot_pct": (7, 15), "spell_crit": (5, 20),
+        "life": (3, 70), "mana": (3, 60),
+    },
+    "focus": {
+        "es_flat": (10, 200), "es_pct": (10, 80), "spell_pct": (8, 25), "cast_speed": (7, 12),
+        "chaos_spell_skills": (9, 1), "spell_skills": (9, 1), "phys_spell_skills": (9, 1),
+        "minion_skills": (9, 2), "spirit": (5, 30), "chaos_pct": (5, 25), "dot_pct": (5, 15),
+        "all_res": (5, 12), "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
+        "int": (3, 20),
+    },
+    "helmet": {
+        "life": (12, 90), "minion_skills": (12, 2), "minion_damage": (5, 25), "minion_life": (5, 40),
+        "es_flat": (8, 80), "es_pct": (8, 80), "spirit": (4, 30), "spirit_pct": (4, 20),
+        "all_res": (7, 15), "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
+        "chaos_res": (3, 20), "int": (3, 20), "armour_pct": (3, 60),
+        "spell_pct": (4, 25), "cast_speed": (3, 12), "rarity": (3, 20),
+    },
+    "body": {
+        "life": (12, 100), "es_flat": (10, 300), "es_pct": (10, 80),
+        "spirit": (6, 30), "spirit_pct": (6, 20),
+        "all_res": (7, 15), "fire_res": (4, 40), "cold_res": (4, 40), "lightning_res": (4, 40),
+        "chaos_res": (3, 20), "armour_pct": (4, 80), "evasion_pct": (4, 80), "flask": (2, 0),
+    },
+    "gloves": {
+        "life": (10, 80), "es_flat": (6, 60), "es_pct": (6, 60), "cast_speed": (8, 12),
+        "minion_speed": (4, 10), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
+        "lightning_res": (4, 30), "int": (3, 20), "spell_pct": (4, 25), "pin": (3, 30),
+    },
+    "boots": {
+        "move_speed": (18, 25), "life": (10, 80), "es_flat": (5, 60), "es_pct": (5, 60),
+        "all_res": (6, 12), "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
+        "armour_pct": (3, 50), "flask": (2, 0), "int": (2, 20),
+    },
+    "ring": {
+        "life": (8, 70), "mana": (5, 60), "mana_regen": (5, 30), "cast_speed": (7, 12),
+        "spell_pct": (5, 25), "minion_damage": (5, 25), "chaos_pct": (5, 25), "dot_pct": (4, 15),
+        "all_res": (7, 12), "fire_res": (5, 30), "cold_res": (5, 30), "lightning_res": (5, 30),
+        "chaos_res": (3, 15), "int": (3, 20), "adds_chaos": (5, 15), "spirit": (3, 30),
+        "pin": (4, 30), "spell_crit": (3, 20),
+    },
+    "amulet": {
+        "life": (8, 70), "minion_skills": (12, 2), "spell_skills": (11, 1),
+        "chaos_spell_skills": (11, 1), "phys_spell_skills": (11, 1),
+        "spirit": (6, 30), "spirit_pct": (6, 20), "cast_speed": (7, 12),
+        "spell_pct": (6, 25), "dot_pct": (5, 15), "all_res": (6, 12),
+        "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
+        "int": (4, 20), "spell_crit": (3, 20), "rarity": (3, 20),
+    },
+    "belt": {
+        "life": (12, 90), "all_res": (6, 12), "fire_res": (5, 35), "cold_res": (5, 35),
+        "lightning_res": (5, 35), "chaos_res": (3, 20), "flask": (8, 0),
+        "es_flat": (6, 80), "es_pct": (5, 80), "spirit": (3, 30), "minion_life": (3, 40),
+    },
+    "jewel": {
+        "life": (8, 50), "es_pct": (5, 30), "minion_damage": (7, 15), "minion_life": (4, 20),
+        "minion_speed": (4, 6), "chaos_pct": (6, 15), "dot_pct": (6, 10), "cast_speed": (5, 6),
+        "spell_pct": (6, 15), "spell_crit": (4, 10), "all_res": (5, 10), "int": (3, 15),
+    },
+    "shield": {
+        "block": (10, 20), "life": (8, 80), "es_flat": (8, 80), "es_pct": (8, 80),
+        "spirit": (5, 30), "all_res": (6, 12), "fire_res": (4, 35), "cold_res": (4, 35),
+        "lightning_res": (4, 35), "int": (3, 20),
+    },
+    "other_weapon": {
+        "spell_pct": (8, 25), "minion_skills": (10, 2), "cast_speed": (6, 12),
+        "life": (4, 70), "all_res": (4, 12), "chaos_pct": (5, 25), "dot_pct": (5, 15),
+    },
+    "unknown": {
+        "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
+        "lightning_res": (4, 30), "es_flat": (5, 80), "es_pct": (5, 80),
+        "spell_pct": (5, 25), "cast_speed": (4, 12), "minion_damage": (5, 25),
+        "minion_skills": (6, 2), "spirit": (4, 30), "int": (3, 20),
+    },
+}
+
 # 빌드별 가중치 배수
 BUILD_BIAS: Dict[str, Dict[str, float]] = {
     "arctic_cyclone": {
@@ -122,18 +221,89 @@ BUILD_BIAS: Dict[str, Dict[str, float]] = {
     },
     "knight_squire": {
         "life": 1.25, "str": 1.4, "armour_pct": 1.2, "armour_flat": 1.2,
-        "block": 1.5, "spirit": 1.35, "companion": 1.6, "es_pct": 1.1,
+        "block": 1.5, "spirit": 1.35, "companion": 1.6, "minion_damage": 1.4,
+        "es_pct": 1.1,
         "adds_cold": 0.8, "cold_pct": 0.8, "adds_fire": 0.8, "adds_lightning": 0.8,
+    },
+    # --- 위치: 소환수 스택 ---
+    "minion_infernalist": {
+        "minion_skills": 2.2, "minion_damage": 1.9, "minion_life": 1.6,
+        "minion_speed": 1.5, "minion_command": 1.7, "minion_res": 1.4,
+        "spirit": 1.7, "spirit_pct": 1.6, "es_pct": 1.3, "es_flat": 1.3, "int": 1.3,
+        "spell_pct": 0.5, "spell_skills": 0.6, "cast_speed": 0.5, "spell_crit": 0.3,
+        "chaos_pct": 0.3, "dot_pct": 0.3, "spell_phys_pct": 0.2, "phys_spell_skills": 0.2,
+        "spell_chaos_pct": 0.2, "pin": 0.4,
+    },
+    # --- 위치: 카오스 지속 피해 ---
+    "ed_contagion_lich": {
+        "chaos_pct": 1.8, "dot_pct": 1.7, "spell_chaos_pct": 1.9, "chaos_spell_skills": 2.0,
+        "spell_skills": 1.5, "spell_pct": 1.4, "cast_speed": 1.35,
+        "es_pct": 1.5, "es_flat": 1.45, "mana": 1.2, "mana_regen": 1.25,
+        "spell_crit": 0.6, "minion_damage": 0.3, "minion_skills": 0.3,
+        "spell_phys_pct": 0.4, "phys_spell_skills": 0.4,
+    },
+    # --- 위치: 물리 주문 ---
+    "exsang_bloodmage": {
+        "spell_phys_pct": 2.0, "phys_spell_skills": 2.2, "spell_skills": 1.4,
+        "spell_pct": 1.3, "cast_speed": 1.3, "life": 1.4, "es_pct": 1.25,
+        "spell_crit": 1.3, "crit_chance": 1.2, "pin": 1.5,
+        "minion_damage": 0.3, "minion_skills": 0.3, "chaos_pct": 0.4, "spell_chaos_pct": 0.4,
     },
 }
 
 RES_KEYS = ["fire_res", "cold_res", "lightning_res", "chaos_res", "all_res"]
 DAMAGE_KEYS = ["phys_pct", "adds_phys", "ele_pct", "cold_pct", "fire_pct",
                "lightning_pct", "adds_cold", "adds_fire", "adds_lightning", "bleed"]
+SPELL_DAMAGE_KEYS = ["spell_pct", "spell_phys_pct", "spell_fire_pct", "spell_cold_pct",
+                     "spell_lightning_pct", "spell_chaos_pct", "chaos_pct", "dot_pct",
+                     "spell_skills", "chaos_spell_skills", "phys_spell_skills",
+                     "fire_spell_skills", "cold_spell_skills", "lightning_spell_skills"]
+MINION_DAMAGE_KEYS = ["minion_skills", "minion_damage", "minion_speed", "minion_command"]
+CASTER_SLOTS = ("wand", "sceptre", "staff", "focus")
+
+
+def _witch_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
+    """위치 빌드의 핵심 옵션 — 마법 장비와 방어구를 빌드 목적에 맞게 본다."""
+    minion = build_id == "minion_infernalist"
+    lich = build_id == "ed_contagion_lich"
+    base: List[Tuple[str, List[str]]] = []
+
+    if slot in CASTER_SLOTS or slot in ("weapon_1h", "weapon_2h", "other_weapon"):
+        if minion:
+            base.append(("소환수 스킬 레벨", ["minion_skills"]))
+            base.append(("소환수 피해", ["minion_damage", "minion_speed", "minion_command"]))
+        elif lich:
+            base.append(("카오스·주문 피해", ["spell_pct", "spell_chaos_pct", "chaos_pct", "dot_pct"]))
+            base.append(("카오스·주문 스킬 레벨", ["chaos_spell_skills", "spell_skills"]))
+        else:
+            base.append(("주문 물리 피해", ["spell_phys_pct", "spell_pct"]))
+            base.append(("물리 주문 스킬 레벨", ["phys_spell_skills", "spell_skills"]))
+        return base
+
+    if lich:
+        if slot in ("body", "helmet", "focus", "shield"):
+            base.append(("에너지 보호막", ["es_pct", "es_flat"]))
+        base.append(("생명력/저항", ["life"] + RES_KEYS))
+    else:
+        base.append(("최대 생명력", ["life"]))
+        base.append(("저항", RES_KEYS))
+    if slot == "boots":
+        base.append(("이동 속도", ["move_speed"]))
+    if minion and slot in ("helmet", "amulet", "belt"):
+        base.append(("소환수 스킬 레벨", ["minion_skills"]))
+    if minion and slot in ("body", "amulet", "belt"):
+        base.append(("정신력", ["spirit", "spirit_pct"]))
+    if slot == "amulet" and not minion:
+        base.append(("주문 스킬 레벨", ["spell_skills", "chaos_spell_skills", "phys_spell_skills"]))
+    if slot == "focus":
+        base.append(("에너지 보호막", ["es_pct", "es_flat"]))
+    return base
 
 
 def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
+    if data.build_class(build_id) == "witch":
+        return _witch_key_mods(build_id, slot)
     base: List[Tuple[str, List[str]]] = []
     if slot in ("weapon_1h", "weapon_2h", "other_weapon"):
         base.append(("피해 증가/추가", DAMAGE_KEYS))
@@ -160,6 +330,7 @@ class Evaluation:
     item: Item
     build_id: str
     build_name: str
+    class_id: str = ""
     score: float = 0.0
     max_score: float = 0.0
     ratio: float = 0.0
@@ -189,9 +360,11 @@ def _scale(value: float, typical: float) -> float:
 
 def evaluate(item: Item, build_id: str) -> Evaluation:
     build = data.get_build(build_id)
-    ev = Evaluation(item=item, build_id=build_id, build_name=build["name"])
+    class_id = data.build_class(build_id)
+    ev = Evaluation(item=item, build_id=build_id, build_name=build["name"], class_id=class_id)
 
-    table = WEIGHTS.get(item.slot, WEIGHTS["unknown"])
+    weights = WITCH_WEIGHTS if class_id == "witch" else WEIGHTS
+    table = weights.get(item.slot, weights["unknown"])
     bias = BUILD_BIAS.get(build_id, {})
 
     contributions: List[Tuple[str, float]] = []
@@ -200,7 +373,7 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
         if mod.key in seen:
             continue  # 같은 키가 여러 줄이면 첫 줄만 반영
         seen.add(mod.key)
-        if mod.key in ("spell", "rarity") and item.is_weapon:
+        if mod.key == "rarity" and item.is_weapon:
             continue
         weight, typical = table.get(mod.key, (0.0, 0.0))
         if weight <= 0:
@@ -256,9 +429,16 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
         rank = min(rank, 2)
 
     # 무기인데 피해 옵션이 하나도 없으면 상점
-    if item.is_weapon and not any(item.has(k) for k in DAMAGE_KEYS):
-        rank = min(rank, 1)
-        ev.notes.append("무기에 피해 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
+    if item.is_weapon:
+        if class_id == "witch":
+            need = MINION_DAMAGE_KEYS if build_id == "minion_infernalist" else SPELL_DAMAGE_KEYS
+            label = "소환수" if build_id == "minion_infernalist" else "주문"
+            if not any(item.has(k) for k in need):
+                rank = min(rank, 1)
+                ev.notes.append(f"무기에 {label} 딜 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
+        elif not any(item.has(k) for k in DAMAGE_KEYS):
+            rank = min(rank, 1)
+            ev.notes.append("무기에 피해 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
 
     ev.rank = rank
     ev.notes.extend(_build_notes(item, build_id, ev))
@@ -267,6 +447,8 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
 
 def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
     notes: List[str] = []
+    if data.build_class(build_id) == "witch":
+        return _witch_notes(item, build_id, ev, notes)
     if item.is_weapon:
         if build_id == "arctic_cyclone":
             if not (item.has("adds_cold") or item.has("cold_pct") or item.has("ele_pct")):
@@ -283,6 +465,37 @@ def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
         notes.append("장화 이동 속도가 20% 미만 — 액트 진행 중에는 25% 이상을 노리세요.")
     if item.slot == "amulet" and item.has("melee_skills"):
         notes.append("근접 스킬 레벨은 무기 다음으로 가장 큰 딜 상승입니다.")
+    if ev.missing:
+        notes.append("핵심 옵션 누락: " + ", ".join(ev.missing))
+    return notes
+
+
+def _witch_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) -> List[str]:
+    minion = build_id == "minion_infernalist"
+    lich = build_id == "ed_contagion_lich"
+    if item.slot in CASTER_SLOTS:
+        if minion:
+            if not item.has("minion_skills"):
+                notes.append("소환수 빌드는 '모든 소환수 스킬 레벨 +'가 가장 큰 딜 상승입니다. 없으면 교체를 고려하세요.")
+            if item.slot == "sceptre" and not (item.has("spirit") or item.has("spirit_pct")):
+                notes.append("셉터에 정신력이 없으면 소환수를 더 부를 수 없습니다.")
+        elif lich:
+            if not (item.has("chaos_spell_skills") or item.has("spell_skills")):
+                notes.append("카오스 빌드는 카오스/주문 스킬 레벨이 가장 큰 업그레이드입니다.")
+            if item.slot == "staff" and item.has("spell_phys_pct"):
+                notes.append("물리 주문 옵션은 이 빌드(카오스 지속 피해)에 이득이 없습니다.")
+        else:
+            if not (item.has("phys_spell_skills") or item.has("spell_phys_pct")):
+                notes.append("방혈 빌드는 물리 주문 스킬 레벨·주문 물리 피해가 핵심입니다.")
+            if item.has("pin"):
+                notes.append("고정 축적은 영원한 비명 순환을 직접 강화합니다.")
+    if item.is_weapon and build_id == "minion_infernalist" and item.slot != "sceptre":
+        notes.append("소환수 빌드는 셉터(덜컹대는 셉터)를 씁니다. 다른 무기는 해골 전사를 부여하지 못합니다.")
+    if lich and item.slot in ("body", "helmet", "focus"):
+        if not (item.has("es_pct") or item.has("es_flat")):
+            notes.append("리치는 에너지 보호막이 곧 생존력입니다 — ES가 붙은 베이스를 우선하세요.")
+    if item.slot == "boots" and item.has("move_speed") and item.value("move_speed") < 20:
+        notes.append("장화 이동 속도가 20% 미만 — 액트 진행 중에는 25% 이상을 노리세요.")
     if ev.missing:
         notes.append("핵심 옵션 누락: " + ", ".join(ev.missing))
     return notes

@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""PoE2 듀얼리스트 도우미 — Windows 오버레이 UI (tkinter 표준 라이브러리만 사용).
+"""PoE2 빌드 도우미 (듀얼리스트 · 위치) — Windows 오버레이 UI (tkinter 표준 라이브러리만 사용).
 
 구성
 ----
 * 상단: 항상 위 / 미니 모드 / 투명도
-* 빌드 선택(3종) → 액트 탭(4구간) → 스킬·정조력·태세·패시브·승천·장비 패널
+* 직업 선택(⚔️ 듀얼리스트 / 🔮 위치) → 그 직업의 빌드 선택 → 액트 탭(4구간)
+  → 스킬·정신력·콤보·패시브·승천·장비 패널
 * 하단: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
 
 이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
@@ -38,7 +39,7 @@ GREEN = "#6FD08C"
 YELLOW = "#E0B84A"
 ORANGE = "#E08A5A"
 
-APP_TITLE = "⚔️ PoE2 듀얼리스트 도우미"
+APP_TITLE = "PoE2 빌드 도우미 (듀얼리스트 · 위치)"
 POLL_MS = 500
 
 
@@ -94,6 +95,12 @@ class DuelistHelperApp:
         self.build_id = self.settings.get("build_id", data.BUILD_IDS[0])
         if self.build_id not in data.BUILD_IDS:
             self.build_id = data.BUILD_IDS[0]
+        # 직업은 저장된 빌드에서 파생한다(빌드가 직업을 정하므로 서로 어긋나지 않게).
+        self.class_id = data.build_class(self.build_id)
+        saved_class = self.settings.get("class_id")
+        if saved_class in data.CLASS_IDS and data.build_class(self.build_id) != saved_class:
+            self.class_id = saved_class
+            self.build_id = data.builds_for_class(saved_class)[0]["id"]
         self.stage_key = self.settings.get("stage_key", data.STAGE_KEYS[0])
         if self.stage_key not in data.STAGE_KEYS:
             self.stage_key = data.STAGE_KEYS[0]
@@ -120,16 +127,17 @@ class DuelistHelperApp:
     def _init_window(self) -> None:
         self.root.title(APP_TITLE)
         self.root.configure(bg=BG)
-        self.root.geometry(self.settings.get("geometry") or "480x820")
-        self.root.minsize(420, 460)
+        self.root.geometry(self.settings.get("geometry") or "500x900")
+        self.root.minsize(440, 520)
         try:
-            self.root.iconname("PoE2 Duelist")
+            self.root.iconname("PoE2 Helper")
         except tk.TclError:
             pass
 
         self.topmost_var = tk.BooleanVar(value=bool(self.settings.get("topmost", True)))
         self.opacity_var = tk.IntVar(value=int(self.settings.get("opacity", 92)))
         self.auto_clip_var = tk.BooleanVar(value=bool(self.settings.get("auto_clip", True)))
+        self.class_var = tk.StringVar(value=self.class_id)
         self.build_var = tk.StringVar(value=self.build_id)
 
     # ------------------------------------------------------------------ 전체 UI
@@ -137,11 +145,12 @@ class DuelistHelperApp:
         self.full = tk.Frame(self.root, bg=BG)
         self.full.pack(fill="both", expand=True)
         self.full.columnconfigure(0, weight=1)
-        self.full.rowconfigure(4, weight=3)
-        self.full.rowconfigure(5, weight=2)
+        self.full.rowconfigure(5, weight=3)
+        self.full.rowconfigure(6, weight=2)
 
         self._make_top_bar(self.full)
         self._make_opacity_row(self.full)
+        self._make_class_selector(self.full)
         self._make_build_selector(self.full)
         self._make_stage_tabs(self.full)
         self._make_content(self.full)
@@ -197,14 +206,60 @@ class DuelistHelperApp:
         )
         scale.grid(row=0, column=1, sticky="ew", padx=8)
 
+    def _make_class_selector(self, parent) -> None:
+        box = tk.LabelFrame(parent, text=" 직업 ", bg=BG_PANEL, fg=GOLD,
+                            font=(self.family, 9, "bold"), bd=1, relief="flat",
+                            labelanchor="nw")
+        box.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        for c in range(len(data.CLASSES)):
+            box.columnconfigure(c, weight=1)
+
+        self.class_buttons = {}
+        for i, (key, label) in enumerate(present.class_choices()):
+            rb = tk.Radiobutton(
+                box, variable=self.class_var, value=key, command=self.on_class_change,
+                text=label, indicatoron=False,
+                bg=BG_ALT, fg=TEXT, activebackground=BG_ALT, activeforeground=GOLD,
+                selectcolor=BG_ALT, font=(self.family, 10, "bold"), anchor="center",
+                bd=0, highlightthickness=1, highlightbackground=BG_ALT,
+                cursor="hand2", padx=10, pady=5,
+            )
+            rb.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
+            self.class_buttons[key] = rb
+        self._paint_class_buttons()
+
+    def _paint_class_buttons(self) -> None:
+        for key, btn in getattr(self, "class_buttons", {}).items():
+            if key == self.class_id:
+                btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+            else:
+                btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT)
+
+    def _clear_children(self, frame) -> None:
+        for child in list(getattr(frame, "children", [])):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        if hasattr(frame, "children"):
+            frame.children = []
+
     def _make_build_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 빌드 ", bg=BG_PANEL, fg=GOLD,
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
-        box.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
+        box.grid(row=3, column=0, sticky="ew", padx=10, pady=4)
         box.columnconfigure(0, weight=1)
+        self.build_box = box
+        self.build_buttons = {}
+        self._render_build_options()
 
-        for i, build in enumerate(data.BUILDS):
+    def _render_build_options(self) -> None:
+        """선택한 직업의 빌드만 보여 준다(직업을 바꾸면 다시 그린다)."""
+        box = self.build_box
+        self._clear_children(box)
+        self.build_buttons = {}
+        for i, build in enumerate(data.builds_for_class(self.class_id)):
             rb = tk.Radiobutton(
                 box, variable=self.build_var, value=build["id"], command=self.on_build_change,
                 text=f"{build['name']}  ·  {build['ascendancy']}\n     {build['tagline']}",
@@ -214,10 +269,11 @@ class DuelistHelperApp:
                 cursor="hand2", padx=10, pady=3,
             )
             rb.grid(row=i, column=0, sticky="ew", padx=6, pady=1)
+            self.build_buttons[build["id"]] = rb
 
     def _make_stage_tabs(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG)
-        wrap.grid(row=3, column=0, sticky="ew", padx=10, pady=(2, 4))
+        wrap.grid(row=4, column=0, sticky="ew", padx=10, pady=(2, 4))
         for c in range(4):
             wrap.columnconfigure(c, weight=1)
 
@@ -287,7 +343,7 @@ class DuelistHelperApp:
 
     def _make_content(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
-        wrap.grid(row=4, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
         frame, text = self._make_text(wrap, height=18)
@@ -297,7 +353,7 @@ class DuelistHelperApp:
 
     def _make_item_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG)
-        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=(4, 4))
+        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=(4, 4))
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
 
@@ -336,7 +392,7 @@ class DuelistHelperApp:
         self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
         bar = tk.Label(parent, textvariable=self.status_var, bg=BG, fg=DIM,
                        font=(self.family, 8), anchor="w")
-        bar.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 8))
+        bar.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
 
     # ------------------------------------------------------------------ 미니 모드
     def _build_mini_ui(self) -> None:
@@ -344,8 +400,9 @@ class DuelistHelperApp:
                                  highlightbackground="#2A3040")
         self.mini_bar.columnconfigure(1, weight=1)
 
-        tk.Label(self.mini_bar, text="⚔️", bg=BG_PANEL, fg=GOLD,
-                 font=(self.family, 12, "bold")).grid(row=0, column=0, padx=(10, 6), pady=6)
+        self.mini_icon = tk.Label(self.mini_bar, text=data.class_icon(self.class_id), bg=BG_PANEL,
+                                  fg=GOLD, font=(self.family, 12, "bold"))
+        self.mini_icon.grid(row=0, column=0, padx=(10, 6), pady=6)
 
         self.mini_label = tk.Label(self.mini_bar, text="", bg=BG_PANEL, fg=TEXT,
                                    font=(self.family, 9, "bold"), anchor="w")
@@ -361,6 +418,10 @@ class DuelistHelperApp:
     def _update_mini_label(self) -> None:
         text = present.mini_text(self.build_id, self.stage_key, None)
         self.mini_label.configure(text=text)
+        try:
+            self.mini_icon.configure(text=data.class_icon(self.class_id))
+        except Exception:
+            pass
         if self.last_eval is not None:
             colors = {3: GREEN, 2: "#A8D8A8", 1: YELLOW, 0: "#C9A05C"}
             self.mini_verdict.configure(text=self.last_eval.verdict,
@@ -379,8 +440,8 @@ class DuelistHelperApp:
         else:
             self.mini_bar.pack_forget()
             self.full.pack(fill="both", expand=True)
-            self.root.minsize(420, 460)
-            self.root.geometry(self._full_geometry or "480x820")
+            self.root.minsize(440, 520)
+            self.root.geometry(self._full_geometry or "500x900")
             self.mini = False
         self._update_mini_label()
 
@@ -427,8 +488,9 @@ class DuelistHelperApp:
                 btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT,
                               font=(self.family, 8))
         self._update_mini_label()
-        self.root.title(f"{APP_TITLE} — {data.get_build(self.build_id)['short']} · "
-                        f"{data.stage_label(self.stage_key)}")
+        build = data.get_build(self.build_id)
+        self.root.title(f"{APP_TITLE} — {build['short']} · {data.stage_label(self.stage_key)}")
+        self._paint_class_buttons()
 
     def select_stage(self, key: str) -> None:
         if key not in data.STAGE_KEYS:
@@ -437,8 +499,25 @@ class DuelistHelperApp:
         self.refresh_stage()
         self._set_status(f"{data.stage_label(key)} ({data.stage_range(key)}) 표시 중")
 
+    def on_class_change(self) -> None:
+        class_id = self.class_var.get()
+        if class_id not in data.CLASS_IDS:
+            return
+        self.class_id = class_id
+        builds = data.builds_for_class(class_id)
+        if self.build_id not in [b["id"] for b in builds]:
+            self.build_id = builds[0]["id"]
+        self.build_var.set(self.build_id)
+        self._render_build_options()
+        self.refresh_stage()
+        if self.last_item_text:
+            self.evaluate_text(self.last_item_text, auto=False)
+        self._set_status(f"직업 변경 → {data.class_label(class_id)} · {data.get_build(self.build_id)['short']}")
+
     def on_build_change(self) -> None:
         self.build_id = self.build_var.get()
+        self.class_id = data.build_class(self.build_id)
+        self.class_var.set(self.class_id)
         self.refresh_stage()
         if self.last_item_text:
             self.evaluate_text(self.last_item_text, auto=False)
@@ -449,7 +528,7 @@ class DuelistHelperApp:
                  ("body", present.empty_item_hint().split("\n")[0]),
                  ("body", present.empty_item_hint().split("\n")[1]),
                  ("gap", ""),
-                 ("dim", "한글 클라이언트와 영문 클라이언트 Ctrl+C 텍스트를 모두 지원합니다.")]
+                 ("dim", "한글·영문 Ctrl+C 텍스트 지원 · 마법봉·셉터·지팡이·집중구와 소환수·주문 속성도 읽습니다.")]
         self._render(self.item_text, lines)
 
     # ------------------------------------------------------------------ 아이템 감정
@@ -466,11 +545,7 @@ class DuelistHelperApp:
         self.evaluate_text(text, auto=False)
 
     def on_sample(self) -> None:
-        text = samples.DEFAULT_SAMPLE
-        if self.build_id == "arctic_cyclone":
-            text = samples.KO_WEAPON_COLD
-        elif self.build_id == "knight_squire":
-            text = samples.KO_BODY
+        text = samples.SAMPLE_BY_BUILD.get(self.build_id, samples.DEFAULT_SAMPLE)
         self._last_clip = text
         self.evaluate_text(text, auto=False)
 
@@ -523,6 +598,7 @@ class DuelistHelperApp:
             pass
         geometry = self._full_geometry if self.mini else self.root.geometry()
         _save_settings({
+            "class_id": self.class_id,
             "build_id": self.build_id,
             "stage_key": self.stage_key,
             "topmost": bool(self.topmost_var.get()),

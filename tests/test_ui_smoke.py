@@ -64,10 +64,84 @@ class UiSmokeTest(unittest.TestCase):
 
     def test_app_builds(self):
         self.assertEqual(self.app.build_id, "arctic_cyclone")
+        self.assertEqual(self.app.class_id, "duelist")
         self.assertEqual(self.app.stage_key, "act1")
         self.assertTrue(self.app.content_text.get().strip())      # 액트 내용 렌더됨
         self.assertIn("아이템 감정", self.app.item_text.get())    # 안내 문구 렌더됨
-        self.assertTrue(self.root.title().startswith("⚔️"))
+        self.assertIn("빌드 도우미", self.root.title())
+        self.assertIn("아크틱", self.root.title())
+        self.assertEqual(len(self.app.build_buttons), 4)          # 듀얼리스트 빌드만
+
+    def test_class_selector_switches_to_witch(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.assertEqual(self.app.class_id, "witch")
+        self.assertEqual(self.app.build_id, "minion_infernalist")  # 직업의 첫 빌드
+        self.assertEqual(len(self.app.build_buttons), 3)
+        self.assertIn("소환수", self.app.content_text.get())
+        self.assertIn("해골 저격수", self.app.content_text.get())
+        self.assertIn("운용 & 콤보", self.app.content_text.get())
+        self.assertIn("인퍼널리스트", self.root.title())
+
+    def test_class_switch_back_keeps_duelist_builds(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.app.class_var.set("duelist")
+        self.app.on_class_change()
+        self.assertEqual(self.app.build_id, "arctic_cyclone")
+        self.assertEqual(len(self.app.build_buttons), 4)
+        self.assertIn("아크틱", self.app.content_text.get())
+
+    def test_witch_build_switch_updates_content(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.app.build_var.set("ed_contagion_lich")
+        self.app.on_build_change()
+        self.assertEqual(self.app.class_id, "witch")
+        self.assertIn("정수 흡수", self.app.content_text.get())
+        self.assertIn("리치", self.root.title())
+        self.app.build_var.set("exsang_bloodmage")
+        self.app.on_build_change()
+        self.assertIn("방혈", self.app.content_text.get())
+
+    def test_witch_sample_and_reevaluation_on_class_switch(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.app.build_var.set("minion_infernalist")
+        self.app.on_build_change()
+        self.app.on_sample()
+        first = self.app.last_eval
+        self.assertIsNotNone(first)
+        self.assertEqual(first.build_id, "minion_infernalist")
+        self.assertEqual(first.item.slot, "sceptre")
+        self.app.build_var.set("ed_contagion_lich")
+        self.app.on_build_change()
+        self.assertEqual(self.app.last_eval.build_id, "ed_contagion_lich")
+        self.assertEqual(self.app.last_eval.item.slot, "sceptre")  # 마지막 아이템 재평가
+        self.assertNotEqual(first.ratio, self.app.last_eval.ratio)
+
+    def test_mini_label_shows_class_icon_for_witch(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.app.toggle_mini()
+        self.assertIn("🔮", self.app.mini_label.options.get("text", ""))
+        self.assertIn("인퍼널리스트", self.app.mini_label.options.get("text", ""))
+        self.app.toggle_mini()
+        self.app.class_var.set("duelist")
+        self.app.on_class_change()
+        self.assertEqual(self.app.mini_icon.options.get("text", ""), "⚔️")
+
+    def test_settings_keep_class_id(self):
+        self.app.class_var.set("witch")
+        self.app.on_class_change()
+        self.app.on_close()
+        import json
+        path = os.path.join(os.environ["APPDATA"], "PoE2DuelistHelper", "settings.json")
+        with open(path, "r", encoding="utf-8") as fh:
+            saved = json.load(fh)
+        self.assertEqual(saved["class_id"], "witch")
+        self.assertEqual(saved["build_id"], "minion_infernalist")
+        self.assertIn("opacity", saved)
 
     def test_stage_switch_updates_content(self):
         self.app.select_stage("act5_6")

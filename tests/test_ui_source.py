@@ -54,7 +54,12 @@ class UiSourceTest(unittest.TestCase):
             "toggle_mini",         # 미니 모드
             "_poll_clipboard",     # Ctrl+C 감시
             "looks_like_item",     # 아이템 텍스트 판별
-            "480x820",            # 기본 창 크기
+            "500x900",             # 기본 창 크기
+            "class_var",           # 직업 선택
+            "on_class_change",     # 직업 전환 배선
+            "builds_for_class",    # 직업별 빌드 필터
+            "class_choices",       # 직업 목록
+            "PoE2 빌드 도우미 (듀얼리스트 · 위치)",  # 창 제목
         ):
             self.assertIn(token, source, f"UI 에서 '{token}' 를 찾지 못했습니다")
 

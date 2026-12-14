@@ -231,7 +231,146 @@ Armour: 240
 25% increased Critical Hit Chance
 """
 
+KO_WITCH_SCEPTRE = """아이템 종류: 셉터
+아이템 희귀도: 희귀
+망자의 지휘봉
+덜컹대는 셉터
+--------
+퀄리티: +20%
+--------
+요구사항:
+레벨: 65
+지능: 60
+--------
+아이템 레벨: 82
+--------
+정신력: 100
+--------
+모든 소환수 스킬 레벨 +3
+소환수가 주는 피해 38% 증가
+정신력 22% 증가
+소환수 최대 생명력 45% 증가
+지능 +18
+화염 저항 +25%
+"""
+
+KO_WITCH_WAND = """아이템 종류: 마법봉
+아이템 희귀도: 희귀
+무덤의 노래
+위더링 완드
+--------
+퀄리티: +18%
+--------
+요구사항:
+레벨: 66
+지능: 132
+--------
+아이템 레벨: 84
+--------
+주문 피해 41% 증가
+카오스 피해 12~26 추가
+시전 속도 17% 증가
+모든 카오스 주문 스킬 레벨 +2
+마나 최대치 +68
+화염 저항 +16%
+"""
+
+KO_WITCH_STAFF = """아이템 종류: 지팡이
+아이템 희귀도: 희귀
+비명의 끝
+포효하는 지팡이
+--------
+퀄리티: +20%
+--------
+요구사항:
+레벨: 65
+지능: 110
+--------
+아이템 레벨: 80
+--------
+물리 피해: 60-110
+초당 공격 횟수: 1.20
+--------
+모든 물리 주문 스킬 레벨 +3
+주문 물리 피해 85% 증가
+시전 속도 14% 증가
+고정 축적 40% 증가
+최대 생명력 +60
+지능 +20
+"""
+
+KO_WITCH_FOCUS = """아이템 종류: 집중구
+아이템 희귀도: 희귀
+끝없는 메아리
+뼈 집중구
+--------
+요구사항:
+레벨: 62
+지능: 90
+--------
+아이템 레벨: 79
+--------
+에너지 보호막: 180
+--------
+에너지 보호막 최대치 +35
+에너지 보호막 65% 증가
+주문 피해 25% 증가
+시전 속도 10% 증가
+모든 카오스 주문 스킬 레벨 +1
+번개 저항 +30%
+"""
+
+EN_WITCH_WAND = """Item Class: Wands
+Rarity: Rare
+Grave Song
+Withered Wand
+--------
+Quality: +18%
+--------
+Requirements:
+Level: 66
+Int: 132
+--------
+Item Level: 84
+--------
+40% increased Spell Damage
+Adds 12 to 26 Chaos Damage
+18% increased Cast Speed
++2 to Level of all Chaos Spell Skills
++68 to maximum Mana
++16% to Fire Resistance
+"""
+
+EN_WITCH_HELMET = """Item Class: Helmets
+Rarity: Rare
+Bone Whisper
+Wicker Tiara
+--------
+Quality: +20%
+--------
+Requirements:
+Level: 65
+Int: 100
+--------
+Item Level: 82
+--------
+Energy Shield: 320
+--------
++2 to Level of all Minion Skills
+Minions deal 28% increased Damage
+Minions have 40% increased maximum Life
++72 to maximum Life
++40% increased Energy Shield
++18% to Lightning Resistance
+"""
+
 SAMPLES = [
+    ("한글 셉터 (소환수)", KO_WITCH_SCEPTRE),
+    ("한글 마법봉 (카오스)", KO_WITCH_WAND),
+    ("한글 지팡이 (물리 주문)", KO_WITCH_STAFF),
+    ("한글 집중구 (ES)", KO_WITCH_FOCUS),
+    ("영문 마법봉", EN_WITCH_WAND),
+    ("영문 투구 (소환수)", EN_WITCH_HELMET),
     ("한글 양손 검 (물리)", KO_WEAPON_2H),
     ("한글 양손 검 (냉기)", KO_WEAPON_COLD),
     ("한글 장화", KO_BOOTS),
@@ -244,3 +383,14 @@ SAMPLES = [
 ]
 
 DEFAULT_SAMPLE = KO_WEAPON_2H
+
+# 빌드별 '예시' 버튼이 보여 줄 아이템
+SAMPLE_BY_BUILD = {
+    "arctic_cyclone": KO_WEAPON_COLD,
+    "bleed_cyclone": KO_WEAPON_2H,
+    "knight_squire": KO_BODY,
+    "charged_slash": EN_WEAPON,
+    "minion_infernalist": KO_WITCH_SCEPTRE,
+    "ed_contagion_lich": KO_WITCH_WAND,
+    "exsang_bloodmage": KO_WITCH_STAFF,
+}

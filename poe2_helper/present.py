@@ -13,8 +13,15 @@ from .items import Item
 Line = Tuple[str, str]
 
 
-def build_choices() -> List[Tuple[str, str]]:
-    return [(b["id"], f"{b['name']} · {b['ascendancy']}") for b in data.BUILDS]
+def class_choices() -> List[Tuple[str, str]]:
+    """직업 선택 버튼: (키, 화면 라벨)."""
+    return [(key, label) for key, label, _en in data.CLASSES]
+
+
+def build_choices(class_id: Optional[str] = None) -> List[Tuple[str, str]]:
+    """빌드 목록: (키, '이름 · 전직'). class_id 를 주면 그 직업 것만."""
+    builds = data.builds_for_class(class_id) if class_id else data.BUILDS
+    return [(b["id"], f"{b['name']} · {b['ascendancy']}") for b in builds]
 
 
 def stage_choices() -> List[Tuple[str, str, str]]:
@@ -29,10 +36,11 @@ def header_text(build_id: str, stage_key: str) -> str:
 def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     b = data.get_build(build_id)
     st = data.get_stage(build_id, stage_key)
+    labels = data.class_labels(b["class"])
     out: List[Line] = []
 
     out.append(("h1", f"{b['name']}"))
-    out.append(("sub", f"{b['ascendancy']} · {b['tagline']}"))
+    out.append(("sub", f"{data.class_label(b['class'])} · {b['ascendancy']} · {b['tagline']}"))
     out.append(("dim", f"패치 {data.PATCH}"))
     out.append(("gap", ""))
     out.append(("h2", f"{data.stage_label(stage_key)}  ({st['level']})"))
@@ -48,17 +56,17 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
             out.append(("note", "   " + sk["note"]))
     out.append(("gap", ""))
 
-    out.append(("h3", "정신력 젬 (Spirit)"))
+    out.append(("h3", labels["spirit"]))
     for s in st["spirit"]:
         out.append(("body_bullet", f"• {s}"))
     out.append(("gap", ""))
 
-    out.append(("h3", "태세 & 콤보"))
+    out.append(("h3", labels["combo"]))
     for c in st["combo"]:
         out.append(("body_bullet", f"• {c}"))
     out.append(("gap", ""))
 
-    out.append(("h3", "패시브 & 능력치 (힘/민첩)"))
+    out.append(("h3", labels["attr"]))
     for p in st["passives"]:
         out.append(("body_bullet", f"• {p}"))
     out.append(("gap", ""))
@@ -137,7 +145,7 @@ def evaluation_text(ev: Evaluation) -> str:
 
 def mini_text(build_id: str, stage_key: str, last_verdict: Optional[str] = None) -> str:
     b = data.get_build(build_id)
-    base = f"{b['name']} · {data.stage_label(stage_key)}"
+    base = f"{data.class_icon(b['class'])} {b['short']} · {data.stage_label(stage_key)}"
     if last_verdict:
         return f"{base}  |  {last_verdict}"
     return base

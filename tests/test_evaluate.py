@@ -114,5 +114,79 @@ class RingAndBuildBiasTest(unittest.TestCase):
         self.assertIn(e.verdict, VERDICTS)
 
 
+class WitchEvaluationTest(unittest.TestCase):
+    """위치 빌드: 소환수(인퍼널리스트) · 카오스 지속(리치) · 물리 주문(블러드 메이지)."""
+
+    def test_minion_sceptre_best_for_infernalist(self):
+        sceptre = ev(samples.KO_WITCH_SCEPTRE, "minion_infernalist")
+        lich = ev(samples.KO_WITCH_SCEPTRE, "ed_contagion_lich")
+        blood = ev(samples.KO_WITCH_SCEPTRE, "exsang_bloodmage")
+        self.assertEqual(sceptre.verdict, VERDICTS[3])
+        self.assertGreater(sceptre.ratio, 0.85)
+        self.assertGreater(sceptre.ratio, lich.ratio)
+        self.assertGreater(sceptre.ratio, blood.ratio)
+        self.assertEqual(sceptre.missing, [])
+        self.assertEqual(sceptre.class_id, "witch")
+
+    def test_chaos_wand_best_for_lich(self):
+        lich = ev(samples.KO_WITCH_WAND, "ed_contagion_lich")
+        blood = ev(samples.KO_WITCH_WAND, "exsang_bloodmage")
+        minion = ev(samples.KO_WITCH_WAND, "minion_infernalist")
+        self.assertEqual(lich.verdict, VERDICTS[3])
+        self.assertGreater(lich.ratio, blood.ratio)
+        self.assertGreater(lich.ratio, minion.ratio)
+
+    def test_english_chaos_wand_matches_korean(self):
+        ko = ev(samples.KO_WITCH_WAND, "ed_contagion_lich")
+        en = ev(samples.EN_WITCH_WAND, "ed_contagion_lich")
+        self.assertAlmostEqual(ko.ratio, en.ratio, delta=0.05)
+        self.assertEqual(en.verdict, VERDICTS[3])
+
+    def test_physical_spell_staff_best_for_blood_mage(self):
+        blood = ev(samples.KO_WITCH_STAFF, "exsang_bloodmage")
+        lich = ev(samples.KO_WITCH_STAFF, "ed_contagion_lich")
+        self.assertEqual(blood.verdict, VERDICTS[3])
+        self.assertGreater(blood.ratio, lich.ratio)
+        notes = " ".join(blood.notes)
+        self.assertIn("고정", notes)  # 핀 축적 옵션을 짚어 준다
+
+    def test_minion_helmet_best_for_infernalist(self):
+        minion = ev(samples.EN_WITCH_HELMET, "minion_infernalist")
+        lich = ev(samples.EN_WITCH_HELMET, "ed_contagion_lich")
+        self.assertEqual(minion.verdict, VERDICTS[3])
+        self.assertGreater(minion.ratio, lich.ratio)
+        self.assertEqual(minion.missing, [])
+
+    def test_focus_good_for_lich(self):
+        focus = ev(samples.KO_WITCH_FOCUS, "ed_contagion_lich")
+        self.assertGreaterEqual(focus.rank, 2)
+        self.assertIn(focus.verdict, (VERDICTS[2], VERDICTS[3]))
+
+    def test_duelist_sword_is_junk_for_witch(self):
+        for build_id in ("minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"):
+            e = ev(samples.KO_WEAPON_2H, build_id)
+            self.assertEqual(e.rank, 0, f"{build_id}: {e.verdict_line()}")
+            self.assertIn("딜 옵션이 없습니다", " ".join(e.notes))
+
+    def test_witch_wand_is_junk_for_duelist(self):
+        for build_id in ("arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash"):
+            e = ev(samples.KO_WITCH_WAND, build_id)
+            self.assertLessEqual(e.rank, 1, f"{build_id}: {e.verdict_line()}")
+
+    def test_minion_weapon_without_minion_mods_loses_keys(self):
+        e = ev(samples.KO_WITCH_FOCUS, "minion_infernalist")
+        self.assertIn("소환수 스킬 레벨", e.missing)
+
+    def test_witch_notes_explain_es_for_lich(self):
+        plain_body = samples.KO_BODY  # 방어도 갑옷, ES 없음
+        e = ev(plain_body, "ed_contagion_lich")
+        self.assertIn("에너지 보호막", " ".join(e.notes))
+
+    def test_build_switch_reevaluates_witch_item(self):
+        boots = ev(samples.KO_BOOTS, "minion_infernalist")
+        self.assertEqual(boots.verdict, VERDICTS[3])
+        self.assertEqual(boots.missing, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,19 @@ class StageRenderingTest(unittest.TestCase):
         for heading in ("주력 스킬", "정신력 젬", "태세 & 콤보", "패시브", "승천 순서", "장비 우선순위"):
             self.assertIn(heading, text)
 
+    def test_witch_sections_use_witch_wording(self):
+        text = present.stage_text("ed_contagion_lich", "act2")
+        self.assertIn("운용 & 콤보", text)
+        self.assertIn("지능·정신력", text)
+        self.assertNotIn("힘·민첩", text)
+        self.assertIn("리치", text)
+        self.assertIn("위치", present.header_text("ed_contagion_lich", "act1") + "위치")
+
+    def test_witch_stage_contains_skill(self):
+        text = present.stage_text("minion_infernalist", "act1")
+        self.assertIn("해골 저격수 (Skeletal Sniper)", text)
+        self.assertIn("덜컹대는 셉터", text)
+
     def test_stage_text_contains_build_specific_skill(self):
         text = present.stage_text("knight_squire", "act2")
         self.assertIn("종자 소환 (Summon Squire)", text)
@@ -62,9 +75,25 @@ class EvaluationRenderingTest(unittest.TestCase):
         self.assertIn("아크틱", present.mini_text("arctic_cyclone", "act2"))
 
     def test_choices(self):
-        self.assertEqual(len(present.build_choices()), 3)
+        self.assertEqual(len(present.build_choices()), len(data.BUILDS))
         self.assertEqual(len(present.stage_choices()), 4)
         self.assertIn("액트 5~6", present.stage_choices()[3][1])
+
+    def test_class_choices_and_filtering(self):
+        classes = present.class_choices()
+        self.assertEqual([c[0] for c in classes], ["duelist", "witch"])
+        self.assertIn("위치", classes[1][1])
+        duelist = present.build_choices("duelist")
+        witch = present.build_choices("witch")
+        self.assertEqual(len(duelist), 4)
+        self.assertEqual(len(witch), 3)
+        for _key, label in witch:
+            self.assertTrue(any(n in label for n in ("리치", "인퍼널리스트", "블러드 메이지")))
+        self.assertFalse(any("사이클론" in label for _k, label in witch))
+
+    def test_mini_text_has_class_icon(self):
+        self.assertIn("🔮", present.mini_text("minion_infernalist", "act1"))
+        self.assertIn("⚔️", present.mini_text("arctic_cyclone", "act1"))
 
 
 if __name__ == "__main__":

@@ -160,5 +160,96 @@ class DetectAndEdgeCaseTest(unittest.TestCase):
         self.assertAlmostEqual(item.value("move_speed"), 25)
 
 
+class WitchItemParsingTest(unittest.TestCase):
+    """위치 장비: 마법봉·셉터·지팡이·집중구 (한글/영문)."""
+
+    def test_korean_sceptre(self):
+        item = parse_item(samples.KO_WITCH_SCEPTRE)
+        self.assertEqual(item.slot, "sceptre")
+        self.assertEqual(item.slot_label, "셉터")
+        self.assertEqual(item.rarity, "rare")
+        self.assertEqual(item.base_stats["spirit"], 100)     # '정신력: 100' 은 기본 수치
+        self.assertAlmostEqual(item.value("minion_skills"), 3)
+        self.assertAlmostEqual(item.value("minion_damage"), 38)
+        self.assertAlmostEqual(item.value("minion_life"), 45)
+        self.assertAlmostEqual(item.value("spirit_pct"), 22)  # '정신력 22% 증가'
+        self.assertFalse(item.has("spirit"))                  # 퍼센트를 고정치로 읽지 않는다
+        self.assertAlmostEqual(item.value("int"), 18)
+        self.assertAlmostEqual(item.value("fire_res"), 25)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_korean_chaos_wand(self):
+        item = parse_item(samples.KO_WITCH_WAND)
+        self.assertEqual(item.slot, "wand")
+        self.assertEqual(item.slot_label, "마법봉")
+        self.assertAlmostEqual(item.value("spell_pct"), 41)
+        self.assertAlmostEqual(item.value("chaos_spell_skills"), 2)
+        self.assertAlmostEqual(item.value("cast_speed"), 17)
+        self.assertAlmostEqual(item.value("adds_chaos"), 19.0)  # 12~26 평균
+        self.assertAlmostEqual(item.value("mana"), 68)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_korean_physical_spell_staff(self):
+        item = parse_item(samples.KO_WITCH_STAFF)
+        self.assertEqual(item.slot, "staff")
+        self.assertEqual(item.slot_label, "지팡이")
+        self.assertAlmostEqual(item.value("phys_spell_skills"), 3)
+        self.assertAlmostEqual(item.value("spell_phys_pct"), 85)
+        self.assertAlmostEqual(item.value("pin"), 40)
+        self.assertAlmostEqual(item.value("cast_speed"), 14)
+        self.assertAlmostEqual(item.value("life"), 60)
+        self.assertAlmostEqual(item.phys_dps, 102.0, places=1)  # (60+110)/2 * 1.2
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_korean_focus_energy_shield(self):
+        item = parse_item(samples.KO_WITCH_FOCUS)
+        self.assertEqual(item.slot, "focus")
+        self.assertEqual(item.slot_label, "집중구")
+        self.assertEqual(item.base_stats["es"], 180)
+        self.assertAlmostEqual(item.value("es_flat"), 35)   # '에너지 보호막 최대치 +35'
+        self.assertAlmostEqual(item.value("es_pct"), 65)
+        self.assertAlmostEqual(item.value("spell_pct"), 25)
+        self.assertAlmostEqual(item.value("chaos_spell_skills"), 1)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_english_chaos_wand(self):
+        item = parse_item(samples.EN_WITCH_WAND)
+        self.assertEqual(item.lang, "en")
+        self.assertEqual(item.slot, "wand")
+        self.assertAlmostEqual(item.value("spell_pct"), 40)
+        self.assertAlmostEqual(item.value("adds_chaos"), 19.0)
+        self.assertAlmostEqual(item.value("cast_speed"), 18)
+        self.assertAlmostEqual(item.value("chaos_spell_skills"), 2)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_english_minion_helmet(self):
+        item = parse_item(samples.EN_WITCH_HELMET)
+        self.assertEqual(item.slot, "helmet")
+        self.assertEqual(item.base_stats["es"], 320)
+        self.assertAlmostEqual(item.value("minion_skills"), 2)
+        self.assertAlmostEqual(item.value("minion_damage"), 28)
+        self.assertAlmostEqual(item.value("minion_life"), 40)
+        self.assertAlmostEqual(item.value("life"), 72)      # 소환수 생명력을 섞지 않는다
+        self.assertAlmostEqual(item.value("es_pct"), 40)
+
+    def test_staff_is_not_two_hand_sword(self):
+        self.assertEqual(parse_item("Item Class: Staves\nRarity: Rare\nX\nY\n").slot, "staff")
+        self.assertEqual(parse_item("아이템 종류: 지팡이\n아이템 희귀도: 희귀\nX\n").slot, "staff")
+        self.assertEqual(parse_item(samples.KO_WEAPON_2H).slot, "weapon_2h")
+
+    def test_old_slot_names_still_work(self):
+        self.assertEqual(parse_item("아이템 종류: 홀\n아이템 희귀도: 마법\nX\n").slot, "sceptre")
+        self.assertEqual(parse_item("Item Class: Sceptres\nRarity: Magic\nX\n").slot, "sceptre")
+        self.assertEqual(parse_item("Item Class: Wands\nRarity: Magic\nX\n").slot, "wand")
+
+    def test_minion_mods_do_not_hijack_plain_damage(self):
+        text = ("아이템 종류: 목걸이\n아이템 희귀도: 희귀\n청동 목걸이\n금 목걸이\n--------\n"
+                "최대 생명력 +60\n화염 저항 +30%\n주문 피해 20% 증가\n")
+        item = parse_item(text)
+        self.assertAlmostEqual(item.value("life"), 60)
+        self.assertAlmostEqual(item.value("spell_pct"), 20)
+        self.assertFalse(item.has("minion_damage"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""빌드/액트 데이터 완전성 테스트 — 3빌드 x 4액트 구간."""
+"""빌드/액트 데이터 완전성 테스트 — 듀얼리스트 4빌드 + 위치 3빌드 × 4액트 구간."""
 
 import os
 import re
@@ -12,16 +12,33 @@ from poe2_helper import data
 
 
 class BuildCompletenessTest(unittest.TestCase):
-    def test_three_builds(self):
-        self.assertEqual(len(data.BUILDS), 3)
-        ids = [b["id"] for b in data.BUILDS]
-        self.assertEqual(ids, ["arctic_cyclone", "bleed_cyclone", "knight_squire"])
+    def test_seven_builds_in_two_classes(self):
+        self.assertEqual(len(data.BUILDS), 7)
+        self.assertEqual(data.BUILD_IDS,
+                         ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash",
+                          "minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"])
+        self.assertEqual(data.CLASS_IDS, ["duelist", "witch"])
+        self.assertEqual([b["id"] for b in data.builds_for_class("duelist")],
+                         ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash"])
+        self.assertEqual([b["id"] for b in data.builds_for_class("witch")],
+                         ["minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"])
 
     def test_build_meta_filled(self):
+        ascendancy_words = {
+            "arctic_cyclone": "Master at Arms",
+            "bleed_cyclone": "Master at Arms",
+            "knight_squire": "Knight",
+            "charged_slash": "Master at Arms",
+            "minion_infernalist": "Infernalist",
+            "ed_contagion_lich": "Lich",
+            "exsang_bloodmage": "Blood Mage",
+        }
         for b in data.BUILDS:
-            for key in ("id", "name", "short", "ascendancy", "tagline", "focus", "weapon", "stages"):
+            for key in ("id", "name", "short", "class", "ascendancy", "tagline", "focus",
+                        "weapon", "stages"):
                 self.assertTrue(b[key], f"{b['id']} 의 {key} 가 비었습니다")
-            self.assertIn("Master at Arms" if b["id"] != "knight_squire" else "Knight", b["ascendancy"])
+            self.assertIn(ascendancy_words[b["id"]], b["ascendancy"])
+            self.assertEqual(b["class"], data.build_class(b["id"]))
 
     def test_all_four_stages_per_build(self):
         for b in data.BUILDS:
@@ -78,6 +95,16 @@ class BuildCompletenessTest(unittest.TestCase):
         self.assertEqual(data.get_stage("arctic_cyclone", "nope")["level"],
                          data.get_stage("arctic_cyclone", "act1")["level"])
 
+    def test_class_helpers(self):
+        self.assertEqual(data.build_class("minion_infernalist"), "witch")
+        self.assertEqual(data.build_class("knight_squire"), "duelist")
+        self.assertEqual(data.build_class("없는-빌드"), "duelist")
+        self.assertEqual(data.class_label("witch"), "🔮 위치")
+        self.assertEqual(data.class_name("witch"), "Witch")
+        self.assertEqual(data.class_icon("duelist"), "⚔️")
+        self.assertEqual(data.class_labels("witch")["combo"], "운용 & 콤보")
+        self.assertEqual(data.class_labels("duelist")["attr"], "패시브 & 능력치 (힘·민첩)")
+
     def test_patch_info_is_1_0(self):
         self.assertTrue(data.PATCH.startswith("1.0"))
         self.assertIn("2026-12-11", data.PATCH)
@@ -116,6 +143,50 @@ class KeyContentTest(unittest.TestCase):
         stage = data.get_stage("arctic_cyclone", "act1")
         names = [sk["name"] for sk in stage["skills"]]
         self.assertTrue(any("충전 베기" in n for n in names))
+
+    def test_charged_slash_build_is_lightning_sword(self):
+        stages = data.get_build("charged_slash")["stages"]
+        text = " ".join(" ".join(sk["name"] for sk in st["skills"]) for st in stages.values())
+        supports = " ".join(" ".join(sk["supports"]) for st in stages.values() for sk in st["skills"])
+        self.assertIn("충전 베기 (Charged Slash)", text)
+        self.assertIn("칼날 도관 (Blade Conduit)", text)
+        self.assertIn("번개 조율 (Lightning Attunement)", supports)
+        self.assertEqual(data.get_build("charged_slash")["ascendancy"],
+                         "무기의 달인 (Master at Arms)")
+
+    def test_minion_infernalist_core(self):
+        stages = data.get_build("minion_infernalist")["stages"]
+        text = " ".join(" ".join(sk["name"] for sk in st["skills"]) for st in stages.values())
+        spirit = " ".join(" ".join(st["spirit"]) for st in stages.values())
+        self.assertIn("해골 저격수 (Skeletal Sniper)", text)
+        self.assertIn("해골 방화범 (Skeletal Arsonist)", text)
+        self.assertIn("지옥불 사냥개 소환 (Summon Infernal Hound)", text)
+        self.assertIn("악마 신관 (Demon Magus)", text)
+        self.assertIn("크타쉬의 계약", spirit)
+        self.assertIn("인퍼널리스트", data.get_build("minion_infernalist")["ascendancy"])
+
+    def test_ed_lich_core(self):
+        stages = data.get_build("ed_contagion_lich")["stages"]
+        text = " ".join(" ".join(sk["name"] for sk in st["skills"]) for st in stages.values())
+        asc = " ".join(" ".join(st["ascendancy"]) for st in stages.values())
+        self.assertIn("정수 흡수 (Essence Drain)", text)
+        self.assertIn("전염 (Contagion)", text)
+        self.assertIn("영혼 추출 (Soul Extraction)", text)
+        self.assertIn("어둠의 제웅 (Dark Effigy)", text)
+        self.assertIn("영원한 생 (Eternal Life)", asc)
+        self.assertIn("멸망의 속삭임 (Whispers of Doom)", asc)
+
+    def test_blood_mage_core(self):
+        stages = data.get_build("exsang_bloodmage")["stages"]
+        text = " ".join(" ".join(sk["name"] for sk in st["skills"]) for st in stages.values())
+        gear = " ".join(" ".join(st["gear"]) for st in stages.values())
+        asc = " ".join(" ".join(st["ascendancy"]) for st in stages.values())
+        self.assertIn("방혈 (Exsanguinate)", text)
+        self.assertIn("뼈 창살 (Bone Cage)", text)
+        self.assertIn("뼈 폭풍 (Bonestorm)", text)
+        self.assertIn("비명을 잡는 그물", gear)
+        self.assertIn("피 가시 (Blood Barbs)", asc)
+        self.assertIn("진홍색 힘 (Crimson Power)", asc)
 
 
 if __name__ == "__main__":
