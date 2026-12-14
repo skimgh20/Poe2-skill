@@ -40,13 +40,26 @@ class GuideToggleTest(ui_fixture.FakeTkUiTest):
         self.assertTrue(self.app.guide_open)
         for frame in self.app._guide_frames():
             self.assertTrue(frame.winfo_ismapped())
-        self.assertEqual(self.app.full.rowcfg[5]["weight"], 3)
+        self.assertEqual(self.app.full.rowcfg[5]["weight"], 2)
 
     def test_evaluation_still_works_while_collapsed(self):
         self.app.toggle_guide()
         self.app.on_sample()
         self.assertIsNotNone(self.app.last_eval)
         self.assertIn("먹어", self.app.status_var.get() + self.app.item_text.get())
+
+    def test_collapse_shrinks_window_less_than_guide_height(self):
+        # 접을 때 창은 가이드 높이의 60%만 줄어서 감정 패널이 커진다.
+        class Frame:
+            def winfo_height(self):
+                return 100
+        self.root.geometry("500x900+10+10")
+        self.app.guide_open = False
+        self.app._resize_for_guide([Frame()] * 4)
+        self.assertEqual(self.root.geometry(), "500x660+10+10")
+        self.app.guide_open = True
+        self.app._resize_for_guide([Frame()] * 4)
+        self.assertEqual(self.root.geometry(), "500x900+10+10")
 
     def test_collapsed_state_saved(self):
         self.app.toggle_guide()

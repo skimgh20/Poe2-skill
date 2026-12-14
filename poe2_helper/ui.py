@@ -164,8 +164,8 @@ class DuelistHelperApp:
         self.full = tk.Frame(self.root, bg=BG)
         self.full.pack(fill="both", expand=True)
         self.full.columnconfigure(0, weight=1)
-        self.full.rowconfigure(5, weight=3)
-        self.full.rowconfigure(6, weight=2)
+        self.full.rowconfigure(5, weight=2)
+        self.full.rowconfigure(6, weight=3)
 
         self._make_top_bar(self.full)
         self._make_opacity_row(self.full)
@@ -391,7 +391,7 @@ class DuelistHelperApp:
         self.content_wrap = wrap
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
-        frame, text = self._make_text(wrap, height=18)
+        frame, text = self._make_text(wrap, height=14)
         frame.grid(row=0, column=0, sticky="nsew")
         self.content_text = text
         text.configure(state="disabled")
@@ -429,7 +429,7 @@ class DuelistHelperApp:
         box.grid(row=1, column=0, sticky="nsew", pady=(0, 2))
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
-        frame, text = self._make_text(box, height=9, font_size=9)
+        frame, text = self._make_text(box, height=13, font_size=9)
         frame.grid(row=0, column=0, sticky="nsew")
         self.item_text = text
         text.configure(state="disabled")
@@ -471,7 +471,7 @@ class DuelistHelperApp:
             except Exception:
                 pass
         try:
-            self.full.rowconfigure(5, weight=3 if self.guide_open else 0)
+            self.full.rowconfigure(5, weight=2 if self.guide_open else 0)
             if self.eval_on:
                 self.full.rowconfigure(6, weight=2 if self.guide_open else 1)
         except Exception:
@@ -507,8 +507,11 @@ class DuelistHelperApp:
             if guide_h <= 0 or guide_h >= height - 300:
                 self._guide_height = 0
                 return
-            self._guide_height = guide_h
-            new_height = max(360, height - guide_h)
+            # 가이드 높이만큼 다 줄이지 않는다 — 남는 공간은 감정 패널이
+            # 차지해서, 접었을 때 감정 칸이 오히려 커진다.
+            shrink = int(guide_h * 0.6)
+            new_height = max(360, height - shrink)
+            self._guide_height = height - new_height
         else:
             if not self._guide_height:
                 return
