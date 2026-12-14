@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PoE2 1.0 'Conquerors of Wraeclast' 듀얼리스트·위치 빌드/액트 데이터.
+"""PoE2 1.0 'Conquerors of Wraeclast' 듀얼리스트·위치·소서리스 빌드/액트 데이터.
 
 모든 데이터는 2026-12-11 출시된 1.0.0 기준 가이드에서 확인한 내용이며,
 각 항목의 ``source`` 와 ``confidence`` 에 근거를 남겼다.
@@ -35,12 +35,17 @@ SOURCES = {
     "outputlag_witch": "Output Lag — PoE2 1.0 Witch Guide: Lich·Infernalist·Blood Mage (2026-12-13 갱신)",
     "raiddex_bonestorm": "Raiddex — Bonestorm/Exsanguinate Blood Mage (Chrix, 1.0, 2026-12-13)",
     "pobarchive": "PoB Archives(Volta's Grimoire 정리) — LangKatLegenda 방혈 블러드 메이지 (2026-12-13)",
+    "mgn_sorceress": "MGN — Sorceress Builds for 1.0 (Phalanx·Sleepy Cat·Caliathlol·WesDesu 런, 2026-12-13)",
+    "fubgun_sorc": "Mobalytics/Fubgun — [1.0] Sorc leveling Guide (2026-12-11 갱신)",
+    "caliathlol": "Caliathlol — Ember Fusillade + Firestorm Fire Stormweaver (1.0, 2026-12-12)",
+    "frosty_sorceress": "FrostyBoost — Best PoE 2 Sorceress Builds by Ladder Data (2026-12-13)",
 }
 
 # 직업: (키, 화면 라벨, 영문명)
 CLASSES = [
     ("duelist", "⚔️ 듀얼리스트", "Duelist"),
     ("witch", "🔮 위치", "Witch"),
+    ("sorceress", "✨ 소서리스", "Sorceress"),
 ]
 
 CLASS_IDS = [c[0] for c in CLASSES]
@@ -57,6 +62,12 @@ CLASS_LABELS = {
         "title": "위치",
         "combo": "운용 & 콤보",
         "attr": "패시브 & 능력치 (지능·정신력)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "sorceress": {
+        "title": "소서리스",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (지능·원소)",
         "spirit": "정신력 젬 (Spirit)",
     },
 }
@@ -1408,7 +1419,12 @@ for _b in (ARCTIC, BLEED, KNIGHT, CHARGED):
 for _b in (MINION, EDLICH, EXSANG):
     _b["class"] = "witch"
 
-BUILDS = [ARCTIC, BLEED, KNIGHT, CHARGED, MINION, EDLICH, EXSANG]
+from .sorceress import SORCERESS_BUILDS
+
+for _b in SORCERESS_BUILDS:
+    _b["class"] = "sorceress"
+
+BUILDS = [ARCTIC, BLEED, KNIGHT, CHARGED, MINION, EDLICH, EXSANG] + SORCERESS_BUILDS
 
 BUILD_BY_ID = {b["id"]: b for b in BUILDS}
 
@@ -1513,6 +1529,24 @@ ASCENDANCY_ORDER = {
         "전투의 전통 → 바알 유물 (Vaal Artifacts)",
         "방어 방식 → 가중 (Aggravate)",
         "엔드게임 3번째 승천: 풍요 (Abundance) — 흡수 오버플로",
+    ],
+    "ice_nova_chronomancer": [
+        "모래시계* (Quicksand Hourglass) — 범위·스킬 속도",
+        "때때로* (Now and Again) — 아이스 노바 메아리·반복",
+        "위상 형태* (Phased Form) — 받는 피해 분산",
+        "시간 균열* (Temporal Rift) 관련 노드로 마무리",
+    ],
+    "ember_firestorm_stormweaver": [
+        "폭풍 소환자* (Tempest Caller) — 원소 폭풍",
+        "겹치는 돌풍* (Multiplying Squalls) — 원소 스킬 상한 증가",
+        "굴절된 주입* (Refracted Infusion) — 세 원소 주입 활용",
+        "폭풍의 회상* (Storm's Recollection) — 마나 스태킹 전환",
+    ],
+    "djinn_varashta": [
+        "켈라리의 바랴* (Barya of Kelari) + 켈라리의 기만* (Kelari's Deception)",
+        "루잔의 바랴* (Barya of Ruzhan) + 루잔의 도박* (Ruzhan's Gambit)",
+        "네 번째 가르침* (The Fourth Teaching)",
+        "신성한 의식* (Sacred Rituals)",
     ],
     "knight_squire": [
         "존경받는 스승 (Esteemed Mentor) — 종자 소환",

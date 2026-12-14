@@ -364,6 +364,44 @@ Minions have 40% increased maximum Life
 +18% to Lightning Resistance
 """
 
+KO_SORC_COLD_STAFF = """아이템 종류: 지팡이
+아이템 희귀도: 희귀
+겨울의 노래
+차가운 지팡이
+--------
+요구사항:
+레벨: 65
+지능: 110
+--------
+아이템 레벨: 82
+--------
+모든 냉기 주문 스킬 레벨 +3
+주문 냉기 피해 82% 증가
+주문 피해 35% 증가
+시전 속도 15% 증가
+동결 축적 35% 증가
+최대 마나 +55
+"""
+
+KO_SORC_FIRE_STAFF = """아이템 종류: 지팡이
+아이템 희귀도: 희귀
+잿불의 왕관
+불타는 지팡이
+--------
+요구사항:
+레벨: 65
+지능: 110
+--------
+아이템 레벨: 82
+--------
+모든 화염 주문 스킬 레벨 +3
+주문 화염 피해 84% 증가
+주문 피해 36% 증가
+시전 속도 16% 증가
+최대 마나 +72
+마나 재생 속도 35% 증가
+"""
+
 SAMPLES = [
     ("한글 셉터 (소환수)", KO_WITCH_SCEPTRE),
     ("한글 마법봉 (카오스)", KO_WITCH_WAND),
@@ -371,6 +409,8 @@ SAMPLES = [
     ("한글 집중구 (ES)", KO_WITCH_FOCUS),
     ("영문 마법봉", EN_WITCH_WAND),
     ("영문 투구 (소환수)", EN_WITCH_HELMET),
+    ("한글 지팡이 (냉기 소서리스)", KO_SORC_COLD_STAFF),
+    ("한글 지팡이 (화염 소서리스)", KO_SORC_FIRE_STAFF),
     ("한글 양손 검 (물리)", KO_WEAPON_2H),
     ("한글 양손 검 (냉기)", KO_WEAPON_COLD),
     ("한글 장화", KO_BOOTS),
@@ -393,4 +433,7 @@ SAMPLE_BY_BUILD = {
     "minion_infernalist": KO_WITCH_SCEPTRE,
     "ed_contagion_lich": KO_WITCH_WAND,
     "exsang_bloodmage": KO_WITCH_STAFF,
+    "ice_nova_chronomancer": KO_SORC_COLD_STAFF,
+    "ember_firestorm_stormweaver": KO_SORC_FIRE_STAFF,
+    "djinn_varashta": KO_WITCH_SCEPTRE,
 }

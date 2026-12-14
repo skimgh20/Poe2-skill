@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""빌드/액트 데이터 완전성 테스트 — 듀얼리스트 4빌드 + 위치 3빌드 × 4액트 구간."""
+"""빌드/액트 데이터 완전성 테스트 — 듀얼리스트 4빌드 + 위치 3빌드 + 소서리스 3빌드 × 4액트 구간."""
 
 import os
 import re
@@ -12,16 +12,19 @@ from poe2_helper import data
 
 
 class BuildCompletenessTest(unittest.TestCase):
-    def test_seven_builds_in_two_classes(self):
-        self.assertEqual(len(data.BUILDS), 7)
+    def test_ten_builds_in_three_classes(self):
+        self.assertEqual(len(data.BUILDS), 10)
         self.assertEqual(data.BUILD_IDS,
                          ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash",
-                          "minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"])
-        self.assertEqual(data.CLASS_IDS, ["duelist", "witch"])
+                          "minion_infernalist", "ed_contagion_lich", "exsang_bloodmage",
+                          "ice_nova_chronomancer", "ember_firestorm_stormweaver", "djinn_varashta"])
+        self.assertEqual(data.CLASS_IDS, ["duelist", "witch", "sorceress"])
         self.assertEqual([b["id"] for b in data.builds_for_class("duelist")],
                          ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash"])
         self.assertEqual([b["id"] for b in data.builds_for_class("witch")],
                          ["minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"])
+        self.assertEqual([b["id"] for b in data.builds_for_class("sorceress")],
+                         ["ice_nova_chronomancer", "ember_firestorm_stormweaver", "djinn_varashta"])
 
     def test_build_meta_filled(self):
         ascendancy_words = {
@@ -32,6 +35,9 @@ class BuildCompletenessTest(unittest.TestCase):
             "minion_infernalist": "Infernalist",
             "ed_contagion_lich": "Lich",
             "exsang_bloodmage": "Blood Mage",
+            "ice_nova_chronomancer": "Chronomancer",
+            "ember_firestorm_stormweaver": "Stormweaver",
+            "djinn_varashta": "Disciple of Varashta",
         }
         for b in data.BUILDS:
             for key in ("id", "name", "short", "class", "ascendancy", "tagline", "focus",
@@ -104,6 +110,9 @@ class BuildCompletenessTest(unittest.TestCase):
         self.assertEqual(data.class_icon("duelist"), "⚔️")
         self.assertEqual(data.class_labels("witch")["combo"], "운용 & 콤보")
         self.assertEqual(data.class_labels("duelist")["attr"], "패시브 & 능력치 (힘·민첩)")
+        self.assertEqual(data.build_class("ice_nova_chronomancer"), "sorceress")
+        self.assertEqual(data.class_label("sorceress"), "✨ 소서리스")
+        self.assertEqual(data.class_name("sorceress"), "Sorceress")
 
     def test_patch_info_is_1_0(self):
         self.assertTrue(data.PATCH.startswith("1.0"))
@@ -187,6 +196,18 @@ class KeyContentTest(unittest.TestCase):
         self.assertIn("비명을 잡는 그물", gear)
         self.assertIn("피 가시 (Blood Barbs)", asc)
         self.assertIn("진홍색 힘 (Crimson Power)", asc)
+
+
+    def test_sorceress_core_skills(self):
+        def skill_text(build_id):
+            return " ".join(sk["name"] for st in data.get_build(build_id)["stages"].values()
+                            for sk in st["skills"])
+        self.assertIn("얼음 신성* (Ice Nova)", skill_text("ice_nova_chronomancer"))
+        self.assertIn("서리 벽* (Frost Wall)", skill_text("ice_nova_chronomancer"))
+        self.assertIn("잿불 연사* (Ember Fusillade)", skill_text("ember_firestorm_stormweaver"))
+        self.assertIn("화염 폭풍* (Firestorm)", skill_text("ember_firestorm_stormweaver"))
+        self.assertIn("켈라리", skill_text("djinn_varashta"))
+        self.assertIn("루잔", skill_text("djinn_varashta"))
 
 
 if __name__ == "__main__":

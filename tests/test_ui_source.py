@@ -59,7 +59,7 @@ class UiSourceTest(unittest.TestCase):
             "on_class_change",     # 직업 전환 배선
             "builds_for_class",    # 직업별 빌드 필터
             "class_choices",       # 직업 목록
-            "PoE2 빌드 도우미 (듀얼리스트 · 위치)",  # 창 제목
+            "PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스)",  # 창 제목
             "toggle_eval",         # 감별 ON/OFF 버튼
             "set_eval_enabled",    # 감별 상태 적용
             "_hide_item_panel",    # 감별 패널 접기

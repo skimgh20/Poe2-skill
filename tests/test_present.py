@@ -81,7 +81,7 @@ class EvaluationRenderingTest(unittest.TestCase):
 
     def test_class_choices_and_filtering(self):
         classes = present.class_choices()
-        self.assertEqual([c[0] for c in classes], ["duelist", "witch"])
+        self.assertEqual([c[0] for c in classes], ["duelist", "witch", "sorceress"])
         self.assertIn("위치", classes[1][1])
         duelist = present.build_choices("duelist")
         witch = present.build_choices("witch")
@@ -90,10 +90,14 @@ class EvaluationRenderingTest(unittest.TestCase):
         for _key, label in witch:
             self.assertTrue(any(n in label for n in ("리치", "인퍼널리스트", "블러드 메이지")))
         self.assertFalse(any("사이클론" in label for _k, label in witch))
+        sorceress = present.build_choices("sorceress")
+        self.assertEqual(len(sorceress), 3)
+        self.assertTrue(any("아이스 노바" in label for _k, label in sorceress))
 
     def test_mini_text_has_class_icon(self):
         self.assertIn("🔮", present.mini_text("minion_infernalist", "act1"))
         self.assertIn("⚔️", present.mini_text("arctic_cyclone", "act1"))
+        self.assertIn("✨", present.mini_text("ice_nova_chronomancer", "act1"))
 
 
 if __name__ == "__main__":

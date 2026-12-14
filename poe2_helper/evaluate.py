@@ -6,7 +6,7 @@
 
 가중치 표는 직업별로 나뉜다.
 * ``WEIGHTS``        — 듀얼리스트(검·방패·근접 방어구 중심)
-* ``WITCH_WEIGHTS``  — 위치(마법봉·셉터·지팡이·집중구·주문/소환수 속성)
+* ``CASTER_WEIGHTS`` — 위치·소서리스(마법봉·셉터·지팡이·집중구·주문/소환수 속성)
 """
 
 from __future__ import annotations
@@ -113,14 +113,18 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
 }
 
 # ---------------------------------------------------------------------------
-# 위치(마법 사용자) 가중치
+# 마법 사용자(위치·소서리스) 가중치
 # ---------------------------------------------------------------------------
-WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
+CASTER_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "wand": {
         "spell_pct": (10, 25), "spell_chaos_pct": (9, 20), "spell_phys_pct": (9, 25),
         "spell_fire_pct": (7, 20), "spell_cold_pct": (7, 20), "spell_lightning_pct": (7, 20),
         "cast_speed": (8, 12), "spell_skills": (11, 1), "chaos_spell_skills": (11, 1),
-        "phys_spell_skills": (10, 1), "chaos_pct": (7, 25), "dot_pct": (7, 15),
+        "phys_spell_skills": (10, 1), "fire_spell_skills": (11, 1),
+        "cold_spell_skills": (11, 1), "lightning_spell_skills": (11, 1),
+        "ele_pct": (7, 25), "cold_pct": (6, 25), "fire_pct": (6, 25), "lightning_pct": (6, 25),
+        "adds_cold": (5, 20), "adds_fire": (5, 20), "adds_lightning": (5, 20),
+        "chaos_pct": (7, 25), "dot_pct": (7, 15),
         "adds_chaos": (6, 20), "spell_crit": (5, 20), "mana": (4, 60), "life": (3, 70),
     },
     "sceptre": {
@@ -131,6 +135,12 @@ WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     },
     "staff": {
         "spell_phys_pct": (10, 25), "spell_pct": (10, 25), "phys_spell_skills": (11, 1),
+        "spell_fire_pct": (10, 25), "spell_cold_pct": (10, 25), "spell_lightning_pct": (10, 25),
+        "fire_spell_skills": (11, 1), "cold_spell_skills": (11, 1),
+        "lightning_spell_skills": (11, 1),
+        "ele_pct": (8, 25), "cold_pct": (7, 25), "fire_pct": (7, 25), "lightning_pct": (7, 25),
+        "adds_cold": (6, 20), "adds_fire": (6, 20), "adds_lightning": (6, 20),
+        "freeze": (5, 0),
         "spell_skills": (11, 1), "cast_speed": (8, 12), "spell_chaos_pct": (9, 20),
         "chaos_pct": (7, 25), "dot_pct": (7, 15), "spell_crit": (5, 20),
         "life": (3, 70), "mana": (3, 60),
@@ -138,6 +148,8 @@ WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "focus": {
         "es_flat": (10, 200), "es_pct": (10, 80), "spell_pct": (8, 25), "cast_speed": (7, 12),
         "chaos_spell_skills": (9, 1), "spell_skills": (9, 1), "phys_spell_skills": (9, 1),
+        "fire_spell_skills": (9, 1), "cold_spell_skills": (9, 1), "lightning_spell_skills": (9, 1),
+        "spell_fire_pct": (7, 20), "spell_cold_pct": (7, 20), "spell_lightning_pct": (7, 20),
         "minion_skills": (9, 2), "spirit": (5, 30), "chaos_pct": (5, 25), "dot_pct": (5, 15),
         "all_res": (5, 12), "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
         "int": (3, 20),
@@ -175,6 +187,7 @@ WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "amulet": {
         "life": (8, 70), "minion_skills": (12, 2), "spell_skills": (11, 1),
         "chaos_spell_skills": (11, 1), "phys_spell_skills": (11, 1),
+        "fire_spell_skills": (11, 1), "cold_spell_skills": (11, 1), "lightning_spell_skills": (11, 1),
         "spirit": (6, 30), "spirit_pct": (6, 20), "cast_speed": (7, 12),
         "spell_pct": (6, 25), "dot_pct": (5, 15), "all_res": (6, 12),
         "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
@@ -206,6 +219,8 @@ WITCH_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "minion_skills": (6, 2), "spirit": (4, 30), "int": (3, 20),
     },
 }
+
+WITCH_WEIGHTS = CASTER_WEIGHTS  # 기존 이름 호환
 
 # 빌드별 가중치 배수
 BUILD_BIAS: Dict[str, Dict[str, float]] = {
@@ -249,6 +264,29 @@ BUILD_BIAS: Dict[str, Dict[str, float]] = {
         "spell_crit": 1.3, "crit_chance": 1.2, "pin": 1.5,
         "minion_damage": 0.3, "minion_skills": 0.3, "chaos_pct": 0.4, "spell_chaos_pct": 0.4,
     },
+    # --- 소서리스: 냉기 빙결 ---
+    "ice_nova_chronomancer": {
+        "spell_cold_pct": 2.0, "cold_pct": 1.7, "cold_spell_skills": 2.2,
+        "spell_skills": 1.6, "spell_pct": 1.5, "ele_pct": 1.5, "cast_speed": 1.3,
+        "freeze": 1.6, "adds_cold": 1.4, "es_pct": 1.3, "es_flat": 1.3,
+        "spell_fire_pct": 0.4, "fire_spell_skills": 0.4, "spell_lightning_pct": 0.5,
+        "minion_damage": 0.2, "minion_skills": 0.2, "chaos_pct": 0.2,
+    },
+    # --- 소서리스: 화염·마나 ---
+    "ember_firestorm_stormweaver": {
+        "spell_fire_pct": 2.0, "fire_pct": 1.7, "fire_spell_skills": 2.2,
+        "spell_skills": 1.6, "spell_pct": 1.5, "ele_pct": 1.5, "cast_speed": 1.35,
+        "adds_fire": 1.4, "mana": 1.3, "mana_regen": 1.2, "es_pct": 1.25, "es_flat": 1.25,
+        "spell_cold_pct": 0.5, "cold_spell_skills": 0.4, "spell_lightning_pct": 0.7,
+        "minion_damage": 0.2, "minion_skills": 0.2, "chaos_pct": 0.2,
+    },
+    # --- 소서리스: 진 소환수 ---
+    "djinn_varashta": {
+        "minion_skills": 2.2, "minion_damage": 1.9, "minion_life": 1.6,
+        "minion_speed": 1.5, "minion_command": 1.6, "minion_res": 1.4,
+        "spirit": 1.6, "spirit_pct": 1.5, "es_pct": 1.4, "es_flat": 1.4, "int": 1.3,
+        "spell_pct": 0.4, "spell_skills": 0.4, "cast_speed": 0.4, "chaos_pct": 0.2,
+    },
 }
 
 RES_KEYS = ["fire_res", "cold_res", "lightning_res", "chaos_res", "all_res"]
@@ -262,9 +300,9 @@ MINION_DAMAGE_KEYS = ["minion_skills", "minion_damage", "minion_speed", "minion_
 CASTER_SLOTS = ("wand", "sceptre", "staff", "focus")
 
 
-def _witch_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
-    """위치 빌드의 핵심 옵션 — 마법 장비와 방어구를 빌드 목적에 맞게 본다."""
-    minion = build_id == "minion_infernalist"
+def _caster_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
+    """위치·소서리스 빌드의 핵심 옵션 — 마법 장비와 방어구를 빌드 목적에 맞게 본다."""
+    minion = build_id in ("minion_infernalist", "djinn_varashta")
     lich = build_id == "ed_contagion_lich"
     base: List[Tuple[str, List[str]]] = []
 
@@ -275,12 +313,18 @@ def _witch_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
         elif lich:
             base.append(("카오스·주문 피해", ["spell_pct", "spell_chaos_pct", "chaos_pct", "dot_pct"]))
             base.append(("카오스·주문 스킬 레벨", ["chaos_spell_skills", "spell_skills"]))
+        elif build_id == "ice_nova_chronomancer":
+            base.append(("냉기·주문 피해", ["spell_pct", "spell_cold_pct", "cold_pct", "ele_pct"]))
+            base.append(("냉기·주문 스킬 레벨", ["cold_spell_skills", "spell_skills"]))
+        elif build_id == "ember_firestorm_stormweaver":
+            base.append(("화염·주문 피해", ["spell_pct", "spell_fire_pct", "fire_pct", "ele_pct"]))
+            base.append(("화염·주문 스킬 레벨", ["fire_spell_skills", "spell_skills"]))
         else:
             base.append(("주문 물리 피해", ["spell_phys_pct", "spell_pct"]))
             base.append(("물리 주문 스킬 레벨", ["phys_spell_skills", "spell_skills"]))
         return base
 
-    if lich:
+    if lich or data.build_class(build_id) == "sorceress":
         if slot in ("body", "helmet", "focus", "shield"):
             base.append(("에너지 보호막", ["es_pct", "es_flat"]))
         base.append(("생명력/저항", ["life"] + RES_KEYS))
@@ -294,7 +338,8 @@ def _witch_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     if minion and slot in ("body", "amulet", "belt"):
         base.append(("정신력", ["spirit", "spirit_pct"]))
     if slot == "amulet" and not minion:
-        base.append(("주문 스킬 레벨", ["spell_skills", "chaos_spell_skills", "phys_spell_skills"]))
+        base.append(("주문 스킬 레벨", ["spell_skills", "chaos_spell_skills", "phys_spell_skills",
+                                      "fire_spell_skills", "cold_spell_skills", "lightning_spell_skills"]))
     if slot == "focus":
         base.append(("에너지 보호막", ["es_pct", "es_flat"]))
     return base
@@ -302,8 +347,8 @@ def _witch_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
 
 def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
-    if data.build_class(build_id) == "witch":
-        return _witch_key_mods(build_id, slot)
+    if data.build_class(build_id) in ("witch", "sorceress"):
+        return _caster_key_mods(build_id, slot)
     base: List[Tuple[str, List[str]]] = []
     if slot in ("weapon_1h", "weapon_2h", "other_weapon"):
         base.append(("피해 증가/추가", DAMAGE_KEYS))
@@ -399,7 +444,7 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
     class_id = data.build_class(build_id)
     ev = Evaluation(item=item, build_id=build_id, build_name=build["name"], class_id=class_id)
 
-    weights = WITCH_WEIGHTS if class_id == "witch" else WEIGHTS
+    weights = CASTER_WEIGHTS if class_id in ("witch", "sorceress") else WEIGHTS
     table = weights.get(item.slot, weights["unknown"])
     bias = BUILD_BIAS.get(build_id, {})
 
@@ -473,9 +518,10 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
 
     # 무기인데 피해 옵션이 하나도 없으면 상점
     if item.is_weapon:
-        if class_id == "witch":
-            need = MINION_DAMAGE_KEYS if build_id == "minion_infernalist" else SPELL_DAMAGE_KEYS
-            label = "소환수" if build_id == "minion_infernalist" else "주문"
+        if class_id in ("witch", "sorceress"):
+            minion_build = build_id in ("minion_infernalist", "djinn_varashta")
+            need = MINION_DAMAGE_KEYS if minion_build else SPELL_DAMAGE_KEYS
+            label = "소환수" if minion_build else "주문"
             if not any(item.has(k) for k in need):
                 rank = min(rank, 1)
                 ev.notes.append(f"무기에 {label} 딜 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
@@ -490,8 +536,8 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
 
 def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
     notes: List[str] = []
-    if data.build_class(build_id) == "witch":
-        return _witch_notes(item, build_id, ev, notes)
+    if data.build_class(build_id) in ("witch", "sorceress"):
+        return _caster_notes(item, build_id, ev, notes)
     if item.is_weapon:
         if build_id == "arctic_cyclone":
             if not (item.has("adds_cold") or item.has("cold_pct") or item.has("ele_pct")):
@@ -513,8 +559,8 @@ def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
     return notes
 
 
-def _witch_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) -> List[str]:
-    minion = build_id == "minion_infernalist"
+def _caster_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) -> List[str]:
+    minion = build_id in ("minion_infernalist", "djinn_varashta")
     lich = build_id == "ed_contagion_lich"
     if item.slot in CASTER_SLOTS:
         if minion:
@@ -527,6 +573,14 @@ def _witch_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) ->
                 notes.append("카오스 빌드는 카오스/주문 스킬 레벨이 가장 큰 업그레이드입니다.")
             if item.slot == "staff" and item.has("spell_phys_pct"):
                 notes.append("물리 주문 옵션은 이 빌드(카오스 지속 피해)에 이득이 없습니다.")
+        elif build_id == "ice_nova_chronomancer":
+            if not (item.has("cold_spell_skills") or item.has("spell_skills")):
+                notes.append("아이스 노바 빌드는 냉기/모든 주문 스킬 레벨이 가장 큰 업그레이드입니다.")
+            if item.has("freeze"):
+                notes.append("동결 관련 옵션은 빙결→스냅 순환을 직접 강화합니다.")
+        elif build_id == "ember_firestorm_stormweaver":
+            if not (item.has("fire_spell_skills") or item.has("spell_skills")):
+                notes.append("잿불·화염 폭풍 빌드는 화염/모든 주문 스킬 레벨이 가장 큰 업그레이드입니다.")
         else:
             if not (item.has("phys_spell_skills") or item.has("spell_phys_pct")):
                 notes.append("방혈 빌드는 물리 주문 스킬 레벨·주문 물리 피해가 핵심입니다.")
@@ -534,9 +588,11 @@ def _witch_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) ->
                 notes.append("고정 축적은 영원한 비명 순환을 직접 강화합니다.")
     if item.is_weapon and build_id == "minion_infernalist" and item.slot != "sceptre":
         notes.append("소환수 빌드는 셉터(덜컹대는 셉터)를 씁니다. 다른 무기는 해골 전사를 부여하지 못합니다.")
-    if lich and item.slot in ("body", "helmet", "focus"):
+    if item.is_weapon and build_id == "djinn_varashta" and item.slot != "sceptre":
+        notes.append("진 소환수 빌드는 소환수 레벨·정신력이 붙은 셉터를 우선합니다.")
+    if (lich or data.build_class(build_id) == "sorceress") and item.slot in ("body", "helmet", "focus"):
         if not (item.has("es_pct") or item.has("es_flat")):
-            notes.append("리치는 에너지 보호막이 곧 생존력입니다 — ES가 붙은 베이스를 우선하세요.")
+            notes.append("이 빌드는 에너지 보호막이 곧 생존력입니다 — ES가 붙은 베이스를 우선하세요.")
     if item.slot == "boots" and item.has("move_speed") and item.value("move_speed") < 20:
         notes.append("장화 이동 속도가 20% 미만 — 액트 진행 중에는 25% 이상을 노리세요.")
     if ev.missing:
