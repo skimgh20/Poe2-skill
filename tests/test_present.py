@@ -91,7 +91,7 @@ class EvaluationRenderingTest(unittest.TestCase):
             self.assertTrue(any(n in label for n in ("리치", "인퍼널리스트", "블러드 메이지")))
         self.assertFalse(any("사이클론" in label for _k, label in witch))
         sorceress = present.build_choices("sorceress")
-        self.assertEqual(len(sorceress), 3)
+        self.assertEqual(len(sorceress), 4)
         self.assertTrue(any("아이스 노바" in label for _k, label in sorceress))
 
     def test_mini_text_has_class_icon(self):

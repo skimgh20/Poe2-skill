@@ -402,6 +402,25 @@ KO_SORC_FIRE_STAFF = """아이템 종류: 지팡이
 마나 재생 속도 35% 증가
 """
 
+KO_SORC_LIGHTNING_STAFF = """아이템 종류: 지팡이
+아이템 희귀도: 희귀
+폭풍의 노래
+번개 지팡이
+--------
+요구사항:
+레벨: 65
+지능: 110
+--------
+아이템 레벨: 82
+--------
+모든 번개 주문 스킬 레벨 +3
+주문 번개 피해 83% 증가
+주문 피해 35% 증가
+시전 속도 17% 증가
+최대 마나 +65
+마나 재생 속도 32% 증가
+"""
+
 SAMPLES = [
     ("한글 셉터 (소환수)", KO_WITCH_SCEPTRE),
     ("한글 마법봉 (카오스)", KO_WITCH_WAND),
@@ -411,6 +430,7 @@ SAMPLES = [
     ("영문 투구 (소환수)", EN_WITCH_HELMET),
     ("한글 지팡이 (냉기 소서리스)", KO_SORC_COLD_STAFF),
     ("한글 지팡이 (화염 소서리스)", KO_SORC_FIRE_STAFF),
+    ("한글 지팡이 (번개 소서리스)", KO_SORC_LIGHTNING_STAFF),
     ("한글 양손 검 (물리)", KO_WEAPON_2H),
     ("한글 양손 검 (냉기)", KO_WEAPON_COLD),
     ("한글 장화", KO_BOOTS),
@@ -435,5 +455,6 @@ SAMPLE_BY_BUILD = {
     "exsang_bloodmage": KO_WITCH_STAFF,
     "ice_nova_chronomancer": KO_SORC_COLD_STAFF,
     "ember_firestorm_stormweaver": KO_SORC_FIRE_STAFF,
+    "spark_comet_stormweaver": KO_SORC_LIGHTNING_STAFF,
     "djinn_varashta": KO_WITCH_SCEPTRE,
 }

@@ -1542,6 +1542,12 @@ ASCENDANCY_ORDER = {
         "굴절된 주입* (Refracted Infusion) — 세 원소 주입 활용",
         "폭풍의 회상* (Storm's Recollection) — 마나 스태킹 전환",
     ],
+    "spark_comet_stormweaver": [
+        "일정한 돌풍* (Constant Gale)",
+        "폭풍의 회상* (Storm's Recollection)",
+        "두 번 타격* (Strike Twice)",
+        "폭풍의 형성자* (Shaper of Storms)",
+    ],
     "djinn_varashta": [
         "켈라리의 바랴* (Barya of Kelari) + 켈라리의 기만* (Kelari's Deception)",
         "루잔의 바랴* (Barya of Ruzhan) + 루잔의 도박* (Ruzhan's Gambit)",

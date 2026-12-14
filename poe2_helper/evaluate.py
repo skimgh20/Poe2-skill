@@ -280,6 +280,16 @@ BUILD_BIAS: Dict[str, Dict[str, float]] = {
         "spell_cold_pct": 0.5, "cold_spell_skills": 0.4, "spell_lightning_pct": 0.7,
         "minion_damage": 0.2, "minion_skills": 0.2, "chaos_pct": 0.2,
     },
+    # --- 소서리스: 번개 스파크·혜성 ---
+    "spark_comet_stormweaver": {
+        "spell_lightning_pct": 2.0, "lightning_pct": 1.7, "lightning_spell_skills": 2.2,
+        "spell_skills": 1.6, "spell_pct": 1.5, "ele_pct": 1.5, "cast_speed": 1.4,
+        "adds_lightning": 1.4, "mana": 1.25, "mana_regen": 1.2,
+        "es_pct": 1.25, "es_flat": 1.25,
+        "spell_cold_pct": 0.5, "cold_spell_skills": 0.4, "spell_fire_pct": 0.5,
+        "fire_spell_skills": 0.4, "minion_damage": 0.2, "minion_skills": 0.2,
+        "chaos_pct": 0.2,
+    },
     # --- 소서리스: 진 소환수 ---
     "djinn_varashta": {
         "minion_skills": 2.2, "minion_damage": 1.9, "minion_life": 1.6,
@@ -319,6 +329,9 @@ def _caster_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
         elif build_id == "ember_firestorm_stormweaver":
             base.append(("화염·주문 피해", ["spell_pct", "spell_fire_pct", "fire_pct", "ele_pct"]))
             base.append(("화염·주문 스킬 레벨", ["fire_spell_skills", "spell_skills"]))
+        elif build_id == "spark_comet_stormweaver":
+            base.append(("번개·주문 피해", ["spell_pct", "spell_lightning_pct", "lightning_pct", "ele_pct"]))
+            base.append(("번개·주문 스킬 레벨", ["lightning_spell_skills", "spell_skills"]))
         else:
             base.append(("주문 물리 피해", ["spell_phys_pct", "spell_pct"]))
             base.append(("물리 주문 스킬 레벨", ["phys_spell_skills", "spell_skills"]))
@@ -581,6 +594,9 @@ def _caster_notes(item: Item, build_id: str, ev: Evaluation, notes: List[str]) -
         elif build_id == "ember_firestorm_stormweaver":
             if not (item.has("fire_spell_skills") or item.has("spell_skills")):
                 notes.append("잿불·화염 폭풍 빌드는 화염/모든 주문 스킬 레벨이 가장 큰 업그레이드입니다.")
+        elif build_id == "spark_comet_stormweaver":
+            if not (item.has("lightning_spell_skills") or item.has("spell_skills")):
+                notes.append("스파크·혜성 빌드는 번개/모든 주문 스킬 레벨이 가장 큰 업그레이드입니다.")
         else:
             if not (item.has("phys_spell_skills") or item.has("spell_phys_pct")):
                 notes.append("방혈 빌드는 물리 주문 스킬 레벨·주문 물리 피해가 핵심입니다.")

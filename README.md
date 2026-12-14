@@ -23,7 +23,7 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 | 직업 · 빌드 선택 | 직업을 바꾸면 그 직업의 빌드만 다시 그립니다(빌드 목록이 섞이지 않음). |
 | 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/창 크기를 `%APPDATA%\PoE2DuelistHelper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
 
-### 빌드 10종 × 액트 4구간
+### 빌드 11종 × 액트 4구간
 
 **⚔️ 듀얼리스트 (4)**
 
@@ -42,12 +42,13 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 | 🧪 정수 흡수·전염 리치 | 리치 (Lich) | 카오스 지속 피해(부패 중첩 → 영혼 추출), 10,000 ES + 영원한 생. 가장 안전한 리그 스타트 |
 | 🩸 방혈 블러드 메이지 | 블러드 메이지 (Blood Mage) | 생명력을 태우는 물리 주문. 부패혈 → 뼈 폭풍·영원한 비명 상환. 보스 특화 |
 
-**✨ 소서리스 (3)**
+**✨ 소서리스 (4)**
 
 | 빌드 | 승천 | 성격 |
 | --- | --- | --- |
 | ❄️ 아이스 노바 크로노맨서 | 크로노맨서 (Chronomancer) | 아이스 노바 + 스냅 빙결 폭발, 서리 벽 보스전. 캠페인 강추 |
 | 🔥 잿불·화염 폭풍 스톰위버 | 스톰위버 (Stormweaver) | 잿불 연사로 사냥, 화염 폭풍으로 보스 처치. 후반 마나 스태킹 |
+| ⚡ 스파크·혜성 스톰위버 | 스톰위버 (Stormweaver) | 스파크로 캠페인·맵, 후반 혜성 전환. 번개 빌드 |
 | 🪔 진 소환수 바라쉬타 | 바라쉬타의 제자 (Disciple of Varashta) | 켈라리·루잔 진 소환수, 단단한 에너지 보호막 생존 |
 
 액트 탭: `액트 1 (초반)` · `액트 2` · `액트 3~4` · `액트 5~6 & 엔드게임`
@@ -151,16 +152,16 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**151개 테스트 100% 통과** 기준입니다.
+**152개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
 | `tests/test_items.py` | 한글/영문 Ctrl+C 파싱 — 검·장화·반지·갑옷·고급 정보·잡템 + **셉터·마법봉·지팡이·집중구·소환수 투구**, 슬롯 오인 방지 |
 | `tests/test_evaluate.py` | 빌드별 채점·등급·핵심 옵션 누락 + **직업별 가중치**(소환수 셉터/카오스 완드/물리 주문 지팡이/ES 집중구, 교차 직업 오판 방지) |
-| `tests/test_data.py` | **10빌드 × 4액트** 데이터 완전성, 직업 소속, 한글/영문 병기, 출처 |
+| `tests/test_data.py` | **11빌드 × 4액트** 데이터 완전성, 직업 소속, 한글/영문 병기, 출처 |
 | `tests/test_present.py` | 화면 텍스트 조립, 직업별 문구·직업 필터 |
 | `tests/test_action_and_passive.py` | **먹어/보관/버려 판정**, 인식 못한 옵션 표시, 패시브 찍는 순서 |
-| `tests/test_sorceress.py` | **소서리스 3빌드** 냉기/화염 지팡이·진 소환수 셉터 감정, 가이드 문구 |
+| `tests/test_sorceress.py` | **소서리스 4빌드** 냉기/화염/번개 지팡이·진 소환수 셉터 감정, 가이드 문구 |
 | `tests/test_ui_source.py` | UI 문법/표준 라이브러리만 사용/필수 기능(직업 선택·감별 토글·F9) 존재 |
 | `tests/test_ui_smoke.py` | 가짜 tkinter 로 앱 생성·**직업 전환·빌드 필터**·미니 모드·자동 감지·설정 저장 검증 |
 | `tests/test_ui_eval_toggle.py` | **감별 ON/OFF 버튼** — 패널 접기/펴기, 자동 감지 연동, 미니 버튼, 창 안 `<F9>`, 전역 F9 감지 경로, 전역 등록 실패 폴백, OFF 상태 저장/복원 |
@@ -187,6 +188,7 @@ python -m unittest discover -s tests -v
 | 방혈 블러드 메이지 | Raiddex Bonestorm/Exsanguinate Blood Mage(12-13), Volta's Grimoire 정리(LangKatLegenda, 12-13), MGN | 가이드 검증(1.0 초기) |
 | 아이스 노바 크로노맨서 | MGN Sorceress Builds(Phalanx 런, 12-13), Fubgun Sorc leveling(12-11) | 가이드 검증(1.0 초기) |
 | 잿불·화염 폭풍 스톰위버 | Caliathlol Ember Fusillade + Firestorm(12-12), MGN Sorceress Builds | 가이드 검증(1.0 초기) |
+| 스파크·혜성 스톰위버 | FrostyBoost Sorceress Builds by Ladder Data(12-13), MGN Sorceress Builds | 가이드 검증(1.0 초기) |
 | 진 소환수 바라쉬타 | FrostyBoost Sorceress Builds by Ladder Data(12-13) | 가이드 검증(1.0 초기) |
 | 스킬/전직/젬 한글명·요구치 | poe2db 한국어판(1.0.0) — 스킬 젬 목록·전직 노드·아이템 속성 표기 | 데이터 검증 |
 
@@ -206,15 +208,15 @@ python -m unittest discover -s tests -v
 poe2-duelist-helper/
 ├─ main.py                 # 진입점 (DPI 인식, tkinter 미설치 안내)
 ├─ poe2_helper/
-│  ├─ data.py              # 3직업 10빌드 × 4액트 데이터 + 출처/승천 순서/직업 문구
-│  ├─ sorceress.py         # 소서리스 3빌드 × 4액트 데이터
+│  ├─ data.py              # 3직업 11빌드 × 4액트 데이터 + 출처/승천 순서/직업 문구
+│  ├─ sorceress.py         # 소서리스 4빌드 × 4액트 데이터
 │  ├─ items.py             # 한글/영문 Ctrl+C 파서 (마법봉·셉터·지팡이·집중구 포함)
 │  ├─ evaluate.py          # 직업별 가중치표(듀얼리스트/위치·소서리스) + 채점/등급
 │  ├─ present.py           # 화면 텍스트 조립 (tkinter 없이 테스트 가능)
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 151개
+├─ tests/                  # unittest 152개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md

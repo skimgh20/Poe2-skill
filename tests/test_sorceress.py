@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""소서리스 3빌드 아이템 감정 테스트."""
+"""소서리스 4빌드 아이템 감정 테스트."""
 
 import os
 import sys
@@ -39,6 +39,15 @@ class SorceressEvaluateTest(unittest.TestCase):
         ice = ev(samples.KO_WITCH_SCEPTRE, "ice_nova_chronomancer")
         self.assertGreater(djinn.ratio, ice.ratio)
         self.assertGreaterEqual(djinn.rank, 2)
+
+    def test_lightning_staff_fits_spark_best(self):
+        spark = ev(samples.KO_SORC_LIGHTNING_STAFF, "spark_comet_stormweaver")
+        ice = ev(samples.KO_SORC_LIGHTNING_STAFF, "ice_nova_chronomancer")
+        ember = ev(samples.KO_SORC_LIGHTNING_STAFF, "ember_firestorm_stormweaver")
+        self.assertGreater(spark.ratio, ice.ratio)
+        self.assertGreater(spark.ratio, ember.ratio)
+        self.assertGreaterEqual(spark.rank, 2)
+        self.assertIn("먹어", spark.action)
 
     def test_sorceress_guide_text_has_passive_order(self):
         text = present.stage_text("ice_nova_chronomancer", "act3_4")

@@ -473,4 +473,152 @@ DJINN_VARASHTA = {
     },
 }
 
-SORCERESS_BUILDS = [ICE_NOVA_CHRONO, EMBER_STORMWEAVER, DJINN_VARASHTA]
+
+SPARK_STORMWEAVER = {
+    "id": "spark_comet_stormweaver",
+    "name": "⚡ 스파크·혜성 스톰위버",
+    "short": "스파크 스톰위버",
+    "ascendancy": "스톰위버 (Stormweaver)",
+    "tagline": "스파크로 캠페인·맵, 후반 혜성 전환 · 번개 빌드",
+    "focus": "스파크 사냥 → 폭풍의 구체 → 혜성 폭딜",
+    "weapon": "지팡이(번개/모든 주문 레벨·주문 피해)",
+    "stages": {
+        "act1": _stage(
+            "Lv 1~15",
+            "스파크로 무리를 쓸고, 보스는 서리 폭탄으로 저항을 깎는다",
+            [
+                _skill("번개 화살* (Spark)", "주력 딜",
+                       ["촉발 (Unleash)", "통제된 파괴* (Controlled Destruction)"],
+                       "벽에 튕기며 무리를 정리한다. 좁은 곳에서 특히 강하다."),
+                _skill("서리 폭탄 (Frost Bomb)", "노출·보스", ["강력한 노출* (Potent Exposure)"]),
+                _skill("마나 잔재* (Mana Remnants)", "마나 회복", [],
+                       "처치 시 마나 잔재를 만들어 시전을 이어간다."),
+                _skill("얼음 신성* (Ice Nova)", "근접 보조", [],
+                       "스파크가 약한 초반 구간을 메운다."),
+            ],
+            ["마나 잔재* (Mana Remnants)부터 켠다. 정신력이 남으면 서리 갑옷* (Arctic Armour)."],
+            [
+                "무리: 스파크를 벽·모서리 쪽으로 쏴 튕기게 만든다.",
+                "보스: 서리 폭탄 → 스파크 연속 시전, 마나 잔재를 밟아 회복.",
+            ],
+            [
+                "Raw Power → Elemental Force: 주문·원소 피해부터.",
+                "번개 피해와 시전 속도 노드.",
+                "지능 요구치를 맞추고 생명력·저항을 챙긴다.",
+            ],
+            ["아직 없음 — 액트 2 세케마스의 시련에서 스톰위버."],
+            [
+                "지팡이: 주문 피해, 번개/모든 주문 스킬 레벨, 추가 번개 피해.",
+                "장화 이동 속도, 방어구는 생명력·저항 중심.",
+            ],
+            ["스파크는 1.0에서 투사체가 하나 줄었지만 캠페인 사냥은 여전히 편하다."],
+            "frosty_sorceress, mgn_sorceress",
+        ),
+        "act2": _stage(
+            "Lv 15~25",
+            "폭풍의 구체와 잿불 연사로 보스 딜을 보태고 스파크로 사냥한다",
+            [
+                _skill("번개 화살* (Spark)", "주력 사냥",
+                       ["촉발 (Unleash)", "통제된 파괴* (Controlled Destruction)"]),
+                _skill("폭풍의 구체* (Orb of Storms)", "번개 주입·보스",
+                       ["과잉 I (Overabundance I)", "촉발 (Unleash)"]),
+                _skill("잿불 연사* (Ember Fusillade)", "보스 보조",
+                       ["통제된 파괴* (Controlled Destruction)"],
+                       "폭풍의 구체 안에서 시전한다."),
+                _skill("원소 약화 (Elemental Weakness)", "저주", []),
+                _skill("서리 폭탄 (Frost Bomb)", "노출", ["강력한 노출* (Potent Exposure)"]),
+            ],
+            ["마나 잔재* (Mana Remnants) 유지. 정신력이 남으면 서리 갑옷* (Arctic Armour)."],
+            [
+                "무리: 스파크로 정리하며 전진한다.",
+                "보스: 원소 약화·서리 폭탄 → 폭풍의 구체 → 잿불 연사, 스파크도 섞는다.",
+            ],
+            [
+                "Potent Incantation, Practiced Signs: 주문 피해와 시전 속도.",
+                "노출 효과와 번개 피해 노드.",
+                "마나 최대치와 재생을 조금씩 챙긴다.",
+            ],
+            ["일정한 돌풍* (Constant Gale) — 번개 빌드의 첫 승천."],
+            [
+                "지팡이 주문 피해와 번개/모든 주문 레벨.",
+                "목걸이 주문 레벨, 장화 이동 속도, 저항 75% 목표.",
+            ],
+            ["잿불 연사는 보스 보조용이고, 사냥 주력은 계속 스파크다."],
+            "frosty_sorceress",
+        ),
+        "act3_4": _stage(
+            "Lv 25~45",
+            "힘의 문양과 서리 갑옷으로 보스전과 생존을 챙긴다",
+            [
+                _skill("번개 화살* (Spark)", "주력 사냥",
+                       ["촉발 (Unleash)", "통제된 파괴* (Controlled Destruction)"]),
+                _skill("폭풍의 구체* (Orb of Storms)", "번개 주입·보스",
+                       ["과잉 II (Overabundance II)", "촉발 (Unleash)"]),
+                _skill("힘의 문양* (Sigil of Power)", "보스 버프", [],
+                       "울리는 지팡이* (Chiming Staff)가 부여하면 따로 젬을 쓰지 않아도 된다."),
+                _skill("서리 폭탄 (Frost Bomb)", "노출", ["강력한 노출* (Potent Exposure)"]),
+                _skill("원소 약화 (Elemental Weakness)", "저주", ["효율 I (Efficiency I)"]),
+            ],
+            ["서리 갑옷* (Arctic Armour) + 마나 잔재* (Mana Remnants)."],
+            [
+                "무리: 스파크로 쓸며 이동한다.",
+                "보스: 힘의 문양 위에 서서 노출·저주 → 폭풍의 구체 → 스파크 연속 시전.",
+            ],
+            [
+                "Stripped Defences, Overexposure: 노출 강화.",
+                "Elemental Equilibrium과 번개 피해 노드.",
+                "38레벨 전후부터 에너지 보호막 장비로 전환한다.",
+            ],
+            [
+                "일정한 돌풍* (Constant Gale) 유지.",
+                "폭풍의 회상* (Storm's Recollection) — 잔재 활용 강화.",
+            ],
+            [
+                "울리는 지팡이* (Chiming Staff) 또는 번개/모든 주문 레벨 지팡이.",
+                "갑옷·투구 에너지 보호막, 저항과 이동 속도.",
+            ],
+            ["혜성 전환은 아직 이르다. 스파크 장비부터 맞춘다."],
+            "frosty_sorceress",
+        ),
+        "act5_6": _stage(
+            "Lv 45~90",
+            "스파크로 맵을 돌다가 혜성 장비가 모이면 원소 상태이상 시전으로 전환한다",
+            [
+                _skill("번개 화살* (Spark)", "맵 사냥",
+                       ["촉발 (Unleash)", "통제된 파괴* (Controlled Destruction)"]),
+                _skill("혜성* (Comet)", "후반 주력 딜",
+                       ["빠른 시전 II (Rapid Casting II)"],
+                       "원소 상태이상 시전* (Cast on Elemental Ailment)으로 자동 발동한다."),
+                _skill("원소 상태이상 시전* (Cast on Elemental Ailment)", "혜성 발동",
+                       ["무한한 에너지 II* (Boundless Energy II)"]),
+                _skill("폭풍의 구체* (Orb of Storms)", "번개 주입·보스",
+                       ["과잉 II (Overabundance II)"]),
+                _skill("원소 흡수* (Siphon Elements)", "주입 유지", []),
+                _skill("화염 폭풍* (Firestorm)", "보스 보조", []),
+            ],
+            ["서리 갑옷* (Arctic Armour) 또는 신성모독 (Blasphemy) + 원소 약화 중 정신력에 맞는 쪽."],
+            [
+                "맵: 스파크로 사냥하고, 혜성 전환 후에는 상태이상을 쌓아 혜성을 떨어뜨린다.",
+                "보스: 노출·저주 → 폭풍의 구체 → 스파크/혜성 순환.",
+            ],
+            [
+                "Stormbreaker와 번개·원소 피해 완성.",
+                "에너지 보호막 최대치·재충전, 마나.",
+                "카오스 면역* (Chaos Inoculation)은 혜성 단계에서 에너지 보호막이 충분할 때 검토한다.",
+            ],
+            [
+                "두 번 타격* (Strike Twice) — 번개 타격 강화.",
+                "폭풍의 형성자* (Shaper of Storms) — 마무리 승천.",
+            ],
+            [
+                "지팡이: 번개/모든 주문 레벨, 주문 피해 증폭, 추가 번개 피해, 시전 속도.",
+                "목걸이 모든 주문 레벨, 에너지 보호막 장비와 저항 75%.",
+                "형제애의 부름* (Call of the Brotherhood)은 혜성 단계에서 필요하다. 그 전에는 필수가 아니다.",
+            ],
+            ["혜성 장비가 모이기 전에는 스파크 그대로 맵을 도는 게 안전하다."],
+            "frosty_sorceress, mgn_sorceress",
+        ),
+    },
+}
+
+SORCERESS_BUILDS = [ICE_NOVA_CHRONO, EMBER_STORMWEAVER, SPARK_STORMWEAVER, DJINN_VARASHTA]
