@@ -6,6 +6,11 @@
 #     (저장소에서는 ci/ 를 원본으로 두고, 필요할 때만 workflows 경로에 사본을 둡니다.)
 #  2) v1.0.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
 #  3) Actions 탭에서 수동 실행(workflow_dispatch)하면 아티팩트만 만들어집니다.
+#
+# 참고: 이 저장소에는 requirements.txt/pyproject.toml 이 없어서 setup-python 의
+#       cache: pip 를 쓰면 "Cache folder path is retrieved for pip but doesn't exist" /
+#       "No file matched to [**/requirements.txt or **/pyproject.toml]" 로 잡이 실패합니다.
+#       그래서 pip 캐시는 쓰지 않습니다.
 
 name: build-exe
 
@@ -34,7 +39,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Show Python / Tk version
         run: |
@@ -56,7 +60,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install PyInstaller
         run: |
