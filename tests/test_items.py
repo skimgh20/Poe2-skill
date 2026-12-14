@@ -1,0 +1,164 @@
+# -*- coding: utf-8 -*-
+"""Ctrl+C 아이템 파서 테스트 (한글판 + 영문판)."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from poe2_helper import samples
+from poe2_helper.items import looks_like_item, parse_item
+
+
+class KoreanItemParsingTest(unittest.TestCase):
+    def setUp(self):
+        self.item = parse_item(samples.KO_WEAPON_2H)
+
+    def test_slot_and_meta(self):
+        self.assertEqual(self.item.slot, "weapon_2h")
+        self.assertEqual(self.item.slot_label, "양손 검")
+        self.assertEqual(self.item.rarity, "rare")
+        self.assertEqual(self.item.rarity_label, "희귀")
+        self.assertEqual(self.item.name, "불꽃의 경계")
+        self.assertEqual(self.item.base, "대형 검")
+        self.assertEqual(self.item.item_level, 82)
+        self.assertEqual(self.item.quality, 20)
+        self.assertEqual(self.item.lang, "kr")
+
+    def test_requirements(self):
+        self.assertEqual(self.item.req_level, 65)
+        self.assertEqual(self.item.req_str, 62)
+        self.assertEqual(self.item.req_dex, 62)
+        self.assertIsNone(self.item.req_int)
+
+    def test_base_damage_and_dps(self):
+        self.assertEqual(self.item.base_stats["phys_min"], 180)
+        self.assertEqual(self.item.base_stats["phys_max"], 260)
+        self.assertAlmostEqual(self.item.base_stats["aps"], 1.45)
+        self.assertAlmostEqual(self.item.phys_dps, 319.0, places=1)
+
+    def test_mods(self):
+        self.assertTrue(self.item.has("phys_pct"))
+        self.assertAlmostEqual(self.item.value("phys_pct"), 145)
+        self.assertTrue(self.item.has("adds_phys"))
+        self.assertAlmostEqual(self.item.value("adds_phys"), 30.0)  # 22~38 평균
+        self.assertAlmostEqual(self.item.value("attack_speed"), 13)
+        self.assertAlmostEqual(self.item.value("melee_skills"), 2)
+        self.assertAlmostEqual(self.item.value("fire_res"), 25)
+        self.assertAlmostEqual(self.item.value("str"), 18)
+        self.assertEqual(self.item.unknown_lines, [])
+
+    def test_base_damage_line_not_treated_as_mod(self):
+        # '물리 피해: 180-260' 은 아이템 자체 수치이고, '물리 피해 22~38 추가'만 속성이다.
+        keys = [m.key for m in self.item.mods]
+        self.assertEqual(keys.count("adds_phys"), 1)
+        self.assertAlmostEqual(self.item.base_stats["phys_min"], 180)
+
+    def test_boots(self):
+        item = parse_item(samples.KO_BOOTS)
+        self.assertEqual(item.slot, "boots")
+        self.assertAlmostEqual(item.value("move_speed"), 30)
+        self.assertAlmostEqual(item.value("life"), 85)
+        self.assertAlmostEqual(item.value("fire_res"), 40)
+        self.assertAlmostEqual(item.value("cold_res"), 38)
+        self.assertEqual(item.base_stats["armour"], 210)
+
+    def test_ring(self):
+        item = parse_item(samples.KO_RING)
+        self.assertEqual(item.slot, "ring")
+        self.assertAlmostEqual(item.value("adds_phys"), 12.5)
+        self.assertAlmostEqual(item.value("life"), 70)
+        self.assertAlmostEqual(item.value("lightning_res"), 35)
+        self.assertAlmostEqual(item.value("all_res"), 12)
+        self.assertTrue(item.has("leech_mana"))
+
+    def test_body_armour_percent_not_flat(self):
+        item = parse_item(samples.KO_BODY)
+        self.assertEqual(item.slot, "body")
+        self.assertAlmostEqual(item.value("armour_pct"), 68)
+        self.assertEqual(item.base_stats["armour"], 620)  # 68% 증가가 기본 방어도를 덮어쓰지 않는다
+        self.assertAlmostEqual(item.value("life"), 95)
+
+    def test_advanced_copy(self):
+        item = parse_item(samples.KO_ADVANCED_WEAPON)
+        self.assertEqual(item.slot, "weapon_2h")
+        self.assertEqual(item.rarity, "rare")
+        self.assertAlmostEqual(item.value("phys_pct"), 172)
+        self.assertAlmostEqual(item.value("attack_speed"), 15)
+        self.assertAlmostEqual(item.value("melee_skills"), 3)
+        self.assertAlmostEqual(item.value("adds_phys"), 24.5)  # (18..31) 범위 표기 평균
+        self.assertTrue(item.has("bleed"))
+        self.assertEqual(item.req_str, 64)  # (augmented) 표기 제거
+        self.assertIsNotNone(item.phys_dps)
+
+
+class EnglishItemParsingTest(unittest.TestCase):
+    def test_boots(self):
+        item = parse_item(samples.EN_BOOTS)
+        self.assertEqual(item.lang, "en")
+        self.assertEqual(item.slot, "boots")
+        self.assertEqual(item.rarity, "rare")
+        self.assertEqual(item.name, "Doom Stride")
+        self.assertEqual(item.base, "Slink Boots")
+        self.assertEqual(item.item_level, 80)
+        self.assertEqual(item.req_level, 65)
+        self.assertAlmostEqual(item.value("move_speed"), 30)
+        self.assertAlmostEqual(item.value("life"), 90)
+        self.assertAlmostEqual(item.value("cold_res"), 42)
+        self.assertAlmostEqual(item.value("chaos_res"), 15)
+        self.assertEqual(item.base_stats["evasion"], 260)
+
+    def test_weapon(self):
+        item = parse_item(samples.EN_WEAPON)
+        self.assertEqual(item.slot, "weapon_2h")
+        self.assertAlmostEqual(item.value("phys_pct"), 168)
+        self.assertAlmostEqual(item.value("adds_phys"), 32.5)
+        self.assertAlmostEqual(item.value("attack_speed"), 13)
+        self.assertAlmostEqual(item.value("crit_damage"), 30)
+        self.assertAlmostEqual(item.value("accuracy"), 220)
+        self.assertAlmostEqual(item.value("melee_skills"), 2)
+        self.assertAlmostEqual(item.phys_dps, 371.0, places=1)
+
+    def test_helmet(self):
+        item = parse_item(samples.EN_HELMET)
+        self.assertEqual(item.slot, "helmet")
+        self.assertAlmostEqual(item.value("life"), 72)
+        self.assertAlmostEqual(item.value("fire_res"), 38)
+        self.assertAlmostEqual(item.value("all_res"), 12)
+        self.assertAlmostEqual(item.value("crit_chance"), 25)
+
+
+class DetectAndEdgeCaseTest(unittest.TestCase):
+    def test_looks_like_item(self):
+        self.assertTrue(looks_like_item(samples.KO_WEAPON_2H))
+        self.assertTrue(looks_like_item(samples.EN_WEAPON))
+        self.assertFalse(looks_like_item("https://example.com"))
+        self.assertFalse(looks_like_item(""))
+        self.assertFalse(looks_like_item("그냥 메모입니다. 아이템 희귀도: 같은 말이 없음"))
+
+    def test_trash_item_has_no_mods(self):
+        item = parse_item(samples.KO_TRASH_RING)
+        self.assertEqual(item.rarity, "normal")
+        self.assertEqual(item.mods, [])
+        self.assertEqual(item.slot, "ring")
+
+    def test_empty_text_does_not_raise(self):
+        item = parse_item("")
+        self.assertEqual(item.slot, "unknown")
+        self.assertEqual(item.mods, [])
+
+    def test_garbage_text_does_not_raise(self):
+        item = parse_item("hello world\n--------\n???")
+        self.assertEqual(item.slot, "unknown")
+
+    def test_single_language_pattern_fallback(self):
+        # 영문 희귀도 표기인데 본문이 한글인 섞인 경우도 최소한 파싱된다
+        mixed = "Item Class: Boots\nRarity: Rare\n테스트 장화\n--------\n이동 속도 25% 증가\n"
+        item = parse_item(mixed)
+        self.assertEqual(item.slot, "boots")
+        self.assertAlmostEqual(item.value("move_speed"), 25)
+
+
+if __name__ == "__main__":
+    unittest.main()

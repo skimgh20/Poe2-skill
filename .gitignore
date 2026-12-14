@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# 편집기/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 로컬 설정/로그
+*.log
+settings.json

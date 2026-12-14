@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""아이템 평가 엔진 — 선택한 빌드 기준으로 Ctrl+C 아이템을 채점한다.
+
+점수는 (속성 기여 + 기본 수치 기여) / (슬롯 최대치) 로 정규화하고,
+빌드별 가중치와 '핵심 옵션 누락' 개수로 등급을 보정한다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+from . import data
+from .items import Item
+
+VERDICTS = [
+    "🪙 상점/분해",
+    "🟡 임시용",
+    "✅ 쓸만함 (교체 고려)",
+    "🔥 졸업급/강추",
+]
+
+# (가중치, 기준 수치) — 기준 수치 대비 실제 값으로 0.5~1.6배 보정
+WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
+    "weapon_2h": {
+        "phys_pct": (12, 120), "adds_phys": (10, 18), "attack_speed": (9, 12),
+        "melee_skills": (12, 2), "crit_chance": (6, 25), "crit_damage": (5, 30),
+        "ele_pct": (7, 40), "cold_pct": (5, 30), "fire_pct": (4, 30), "lightning_pct": (4, 30),
+        "adds_cold": (7, 25), "adds_fire": (5, 25), "adds_lightning": (5, 25),
+        "accuracy": (4, 250), "bleed": (7, 0), "freeze": (5, 0), "leech_mana": (4, 3),
+        "spirit": (3, 30), "rarity": (2, 20), "str": (2, 20), "dex": (2, 20),
+    },
+    "weapon_1h": {
+        "phys_pct": (12, 110), "adds_phys": (10, 15), "attack_speed": (9, 11),
+        "melee_skills": (12, 2), "crit_chance": (6, 25), "crit_damage": (5, 30),
+        "ele_pct": (7, 40), "cold_pct": (5, 30), "fire_pct": (4, 30), "lightning_pct": (4, 30),
+        "adds_cold": (7, 22), "adds_fire": (5, 22), "adds_lightning": (5, 22),
+        "accuracy": (4, 250), "bleed": (7, 0), "leech_mana": (4, 3),
+        "spirit": (3, 30), "rarity": (2, 20), "str": (2, 20), "dex": (2, 20),
+    },
+    "helmet": {
+        "life": (12, 90), "all_res": (8, 15), "fire_res": (5, 35), "cold_res": (5, 35),
+        "lightning_res": (5, 35), "chaos_res": (3, 20), "armour_pct": (4, 60),
+        "evasion_pct": (4, 60), "es_pct": (3, 60), "str": (3, 20), "dex": (3, 20),
+        "accuracy": (3, 200), "rarity": (3, 20), "spirit": (3, 30), "crit_chance": (3, 20),
+    },
+    "body": {
+        "life": (14, 100), "all_res": (8, 15), "fire_res": (5, 40), "cold_res": (5, 40),
+        "lightning_res": (5, 40), "chaos_res": (3, 20), "armour_pct": (6, 80),
+        "evasion_pct": (6, 80), "es_pct": (5, 80), "str": (3, 20), "spirit": (4, 30),
+        "flask": (2, 0),
+    },
+    "gloves": {
+        "attack_speed": (10, 12), "adds_phys": (8, 15), "life": (8, 70),
+        "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
+        "accuracy": (4, 200), "crit_chance": (4, 20), "str": (3, 20), "dex": (3, 20),
+        "armour_pct": (3, 50), "evasion_pct": (3, 50), "rarity": (3, 20),
+        "adds_cold": (5, 18), "adds_lightning": (4, 18),
+    },
+    "boots": {
+        "move_speed": (18, 25), "life": (10, 80), "all_res": (6, 12),
+        "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
+        "armour_pct": (3, 50), "evasion_pct": (3, 50), "str": (3, 20), "dex": (3, 20),
+        "flask": (2, 0),
+    },
+    "ring": {
+        "life": (10, 70), "adds_phys": (9, 12), "all_res": (7, 12),
+        "fire_res": (5, 30), "cold_res": (5, 30), "lightning_res": (5, 30),
+        "chaos_res": (3, 15), "str": (4, 20), "dex": (4, 20), "int": (3, 20),
+        "accuracy": (4, 200), "rarity": (4, 20), "leech_mana": (5, 3),
+        "crit_chance": (3, 20), "ele_pct": (3, 25), "spirit": (3, 30),
+        "adds_cold": (5, 15), "adds_lightning": (4, 15),
+    },
+    "amulet": {
+        "life": (9, 70), "melee_skills": (12, 2), "str": (6, 20), "dex": (6, 20),
+        "int": (5, 20), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
+        "lightning_res": (4, 30), "crit_chance": (4, 20), "crit_damage": (4, 30),
+        "spirit": (5, 30), "adds_phys": (6, 12), "ele_pct": (4, 25), "rarity": (4, 20),
+        "companion": (4, 0),
+    },
+    "belt": {
+        "life": (12, 90), "all_res": (6, 12), "fire_res": (5, 35), "cold_res": (5, 35),
+        "lightning_res": (5, 35), "chaos_res": (3, 20), "flask": (8, 0),
+        "str": (4, 20), "armour_pct": (3, 50), "spirit": (3, 30),
+    },
+    "shield": {
+        "block": (12, 20), "life": (8, 80), "all_res": (6, 12),
+        "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
+        "armour_pct": (5, 60), "evasion_pct": (5, 60), "es_pct": (4, 60),
+        "spirit": (4, 30), "str": (3, 20), "life_regen": (3, 0),
+    },
+    "jewel": {
+        "life": (8, 50), "crit_chance": (5, 15), "crit_damage": (5, 20),
+        "phys_pct": (6, 30), "cold_pct": (5, 25), "ele_pct": (5, 25),
+        "attack_speed": (6, 8), "all_res": (5, 10), "str": (4, 15), "dex": (4, 15),
+    },
+    "other_weapon": {
+        "phys_pct": (10, 120), "adds_phys": (9, 18), "attack_speed": (8, 12),
+        "melee_skills": (10, 2), "crit_chance": (5, 25), "ele_pct": (6, 40),
+        "adds_cold": (5, 25), "adds_fire": (5, 25), "adds_lightning": (5, 25),
+        "life": (5, 70), "str": (3, 20), "dex": (3, 20),
+    },
+    "unknown": {
+        "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
+        "lightning_res": (4, 30), "move_speed": (6, 25), "attack_speed": (5, 12),
+        "phys_pct": (5, 100), "adds_phys": (5, 15), "melee_skills": (5, 2),
+        "str": (3, 20), "dex": (3, 20), "spirit": (3, 30), "rarity": (3, 20),
+    },
+}
+
+# 빌드별 가중치 배수
+BUILD_BIAS: Dict[str, Dict[str, float]] = {
+    "arctic_cyclone": {
+        "adds_cold": 1.6, "cold_pct": 1.4, "ele_pct": 1.3, "freeze": 1.5,
+        "crit_chance": 1.15, "phys_pct": 0.85, "adds_phys": 0.85,
+        "bleed": 0.4, "melee_skills": 1.1,
+    },
+    "bleed_cyclone": {
+        "bleed": 1.7, "phys_pct": 1.35, "adds_phys": 1.25, "attack_speed": 1.1,
+        "melee_skills": 1.15, "adds_cold": 0.4, "cold_pct": 0.4, "ele_pct": 0.7,
+        "fire_pct": 0.5, "lightning_pct": 0.5, "adds_fire": 0.5, "adds_lightning": 0.5,
+    },
+    "knight_squire": {
+        "life": 1.25, "str": 1.4, "armour_pct": 1.2, "armour_flat": 1.2,
+        "block": 1.5, "spirit": 1.35, "companion": 1.6, "es_pct": 1.1,
+        "adds_cold": 0.8, "cold_pct": 0.8, "adds_fire": 0.8, "adds_lightning": 0.8,
+    },
+}
+
+RES_KEYS = ["fire_res", "cold_res", "lightning_res", "chaos_res", "all_res"]
+DAMAGE_KEYS = ["phys_pct", "adds_phys", "ele_pct", "cold_pct", "fire_pct",
+               "lightning_pct", "adds_cold", "adds_fire", "adds_lightning", "bleed"]
+
+
+def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
+    """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
+    base: List[Tuple[str, List[str]]] = []
+    if slot in ("weapon_1h", "weapon_2h", "other_weapon"):
+        base.append(("피해 증가/추가", DAMAGE_KEYS))
+        base.append(("공격 속도", ["attack_speed"]))
+        return base
+    if slot == "boots":
+        base.append(("이동 속도", ["move_speed"]))
+        base.append(("최대 생명력", ["life"]))
+        base.append(("저항", RES_KEYS))
+        return base
+    base.append(("최대 생명력", ["life"]))
+    base.append(("저항", RES_KEYS))
+    if slot in ("gloves", "jewel") and build_id in ("arctic_cyclone", "bleed_cyclone"):
+        base.append(("공격 속도", ["attack_speed"]))
+    if slot == "amulet" and build_id in ("arctic_cyclone", "bleed_cyclone"):
+        base.append(("근접 스킬 레벨", ["melee_skills"]))
+    if slot == "shield" and build_id == "knight_squire":
+        base.append(("막기 확률", ["block"]))
+    return base
+
+
+@dataclass
+class Evaluation:
+    item: Item
+    build_id: str
+    build_name: str
+    score: float = 0.0
+    max_score: float = 0.0
+    ratio: float = 0.0
+    rank: int = 0
+    matched: List[Tuple[str, float]] = field(default_factory=list)
+    missing: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def verdict(self) -> str:
+        return VERDICTS[self.rank]
+
+    @property
+    def verdict_short(self) -> str:
+        return self.verdict
+
+    def verdict_line(self) -> str:
+        return f"{self.verdict}  ·  적합도 {int(round(self.ratio * 100))}%"
+
+
+def _scale(value: float, typical: float) -> float:
+    if typical <= 0:
+        return 1.0
+    ratio = value / typical
+    return max(0.5, min(1.6, ratio))
+
+
+def evaluate(item: Item, build_id: str) -> Evaluation:
+    build = data.get_build(build_id)
+    ev = Evaluation(item=item, build_id=build_id, build_name=build["name"])
+
+    table = WEIGHTS.get(item.slot, WEIGHTS["unknown"])
+    bias = BUILD_BIAS.get(build_id, {})
+
+    contributions: List[Tuple[str, float]] = []
+    seen = set()
+    for mod in item.mods:
+        if mod.key in seen:
+            continue  # 같은 키가 여러 줄이면 첫 줄만 반영
+        seen.add(mod.key)
+        if mod.key in ("spell", "rarity") and item.is_weapon:
+            continue
+        weight, typical = table.get(mod.key, (0.0, 0.0))
+        if weight <= 0:
+            continue
+        mult = bias.get(mod.key, 1.0)
+        contribution = weight * mult * _scale(mod.value, typical)
+        contributions.append((mod.label, round(contribution, 2)))
+
+    mod_score = sum(c[1] for c in contributions)
+    # 현실적인 상한: 레어 6줄, 마법 4줄, 고유 8줄까지만 최대로 본다.
+    adjusted = sorted((w * bias.get(k, 1.0) for k, (w, _t) in table.items()), reverse=True)
+    slots = {"rare": 6, "magic": 4, "unique": 6}.get(item.rarity, 4)
+    ev.max_score = sum(adjusted[:slots]) or 1.0
+    ev.score = mod_score
+    ev.matched = sorted(contributions, key=lambda c: -c[1])
+
+    # --- 기본 수치 기여 ---
+    base_score = 0.0
+    if item.is_weapon:
+        dps = item.phys_dps
+        if dps:
+            base_score = min(15.0, dps / 40.0)
+            ev.notes.append(f"기본 물리 DPS 약 {dps:.0f} (아이템 자체 수치 기준)")
+        ev.max_score += 15.0
+    else:
+        total_def = (item.base_stats.get("armour", 0) + item.base_stats.get("evasion", 0)
+                     + item.base_stats.get("es", 0))
+        base_score = min(8.0, total_def / 200.0)
+        ev.max_score += 8.0
+    ev.score += base_score
+
+    ev.ratio = min(1.0, ev.score / ev.max_score) if ev.max_score else 0.0
+
+    # --- 핵심 옵션 누락 ---
+    ev.missing = [label for label, keys in _key_mods(build_id, item.slot)
+                  if not any(item.has(k) for k in keys)]
+
+    # --- 등급 ---
+    ratio = ev.ratio
+    if ratio >= 0.70:
+        rank = 3
+    elif ratio >= 0.50:
+        rank = 2
+    elif ratio >= 0.28:
+        rank = 1
+    else:
+        rank = 0
+
+    # 누락 보정: 2개 누락 → 쓸만함 상한, 3개 이상 → 임시용 상한
+    if len(ev.missing) >= 3:
+        rank = min(rank, 1)
+    elif len(ev.missing) == 2:
+        rank = min(rank, 2)
+
+    # 무기인데 피해 옵션이 하나도 없으면 상점
+    if item.is_weapon and not any(item.has(k) for k in DAMAGE_KEYS):
+        rank = min(rank, 1)
+        ev.notes.append("무기에 피해 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
+
+    ev.rank = rank
+    ev.notes.extend(_build_notes(item, build_id, ev))
+    return ev
+
+
+def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
+    notes: List[str] = []
+    if item.is_weapon:
+        if build_id == "arctic_cyclone":
+            if not (item.has("adds_cold") or item.has("cold_pct") or item.has("ele_pct")):
+                notes.append("아크틱 사이클론은 냉기/원소 배율이 핵심 — 물리 위주 무기는 딜 이득이 적습니다.")
+        elif build_id == "bleed_cyclone":
+            if not (item.has("phys_pct") or item.has("adds_phys")):
+                notes.append("출혈 빌드는 물리 피해 배율이 핵심입니다.")
+            if item.has("bleed"):
+                notes.append("출혈 관련 옵션이 붙어 출혈 빌드에 특히 잘 맞습니다.")
+        elif build_id == "knight_squire":
+            if item.has("companion"):
+                notes.append("소환수/종자 옵션은 나이트 종자 빌드에 직접 이득입니다.")
+    if item.slot == "boots" and item.has("move_speed") and item.value("move_speed") < 20:
+        notes.append("장화 이동 속도가 20% 미만 — 액트 진행 중에는 25% 이상을 노리세요.")
+    if item.slot == "amulet" and item.has("melee_skills"):
+        notes.append("근접 스킬 레벨은 무기 다음으로 가장 큰 딜 상승입니다.")
+    if ev.missing:
+        notes.append("핵심 옵션 누락: " + ", ".join(ev.missing))
+    return notes

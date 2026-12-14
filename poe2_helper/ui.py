@@ -1,0 +1,539 @@
+# -*- coding: utf-8 -*-
+"""PoE2 듀얼리스트 도우미 — Windows 오버레이 UI (tkinter 표준 라이브러리만 사용).
+
+구성
+----
+* 상단: 항상 위 / 미니 모드 / 투명도
+* 빌드 선택(3종) → 액트 탭(4구간) → 스킬·정조력·태세·패시브·승천·장비 패널
+* 하단: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
+
+이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
+동작한다. 파서/평가/텍스트 조립 로직은 별도 모듈에 있어 tkinter 없이 테스트된다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tkinter as tk
+from tkinter import font as tkfont
+from typing import List, Optional, Tuple
+
+from . import data
+from . import evaluate as evaluator
+from . import items, present, samples
+from .evaluate import Evaluation
+
+# --- 팔레트 ---------------------------------------------------------------
+BG = "#111318"
+BG_PANEL = "#171A21"
+BG_ALT = "#1E222B"
+BG_DEEP = "#0C0E12"
+GOLD = "#D4AF37"
+GOLD_LIGHT = "#E8C766"
+TEXT = "#DCDCDC"
+TEXT_SOFT = "#B9C0CB"
+DIM = "#8B909A"
+GREEN = "#6FD08C"
+YELLOW = "#E0B84A"
+ORANGE = "#E08A5A"
+
+APP_TITLE = "⚔️ PoE2 듀얼리스트 도우미"
+POLL_MS = 500
+
+
+def _settings_path() -> str:
+    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+    folder = os.path.join(base, "PoE2DuelistHelper")
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        return ""
+    return os.path.join(folder, "settings.json")
+
+
+def _load_settings() -> dict:
+    path = _settings_path()
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_settings(settings: dict) -> None:
+    path = _settings_path()
+    if not path:
+        return
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(settings, fh, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+
+
+def _pick_font(root: tk.Misc) -> str:
+    try:
+        families = set(tkfont.families(root))
+    except tk.TclError:
+        return "TkDefaultFont"
+    for name in ("Malgun Gothic", "맑은 고딕", "Segoe UI", "Noto Sans CJK KR",
+                 "AppleGothic", "NanumGothic", "DejaVu Sans"):
+        if name in families:
+            return name
+    return "TkDefaultFont"
+
+
+class DuelistHelperApp:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.settings = _load_settings()
+        self.build_id = self.settings.get("build_id", data.BUILD_IDS[0])
+        if self.build_id not in data.BUILD_IDS:
+            self.build_id = data.BUILD_IDS[0]
+        self.stage_key = self.settings.get("stage_key", data.STAGE_KEYS[0])
+        if self.stage_key not in data.STAGE_KEYS:
+            self.stage_key = data.STAGE_KEYS[0]
+
+        self._last_clip = ""
+        self._poll_job: Optional[str] = None
+        self._full_geometry: Optional[str] = None
+        self.mini = False
+        self.last_eval: Optional[Evaluation] = None
+        self.last_item_text = ""
+
+        self.family = _pick_font(root)
+        self._init_window()
+        self._build_full_ui()
+        self._build_mini_ui()
+        self._apply_topmost()
+        self._apply_opacity()
+        self.refresh_stage()
+        self._render_item_hint()
+        self._poll_clipboard()
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    # ------------------------------------------------------------------ 창 설정
+    def _init_window(self) -> None:
+        self.root.title(APP_TITLE)
+        self.root.configure(bg=BG)
+        self.root.geometry(self.settings.get("geometry") or "480x820")
+        self.root.minsize(420, 460)
+        try:
+            self.root.iconname("PoE2 Duelist")
+        except tk.TclError:
+            pass
+
+        self.topmost_var = tk.BooleanVar(value=bool(self.settings.get("topmost", True)))
+        self.opacity_var = tk.IntVar(value=int(self.settings.get("opacity", 92)))
+        self.auto_clip_var = tk.BooleanVar(value=bool(self.settings.get("auto_clip", True)))
+        self.build_var = tk.StringVar(value=self.build_id)
+
+    # ------------------------------------------------------------------ 전체 UI
+    def _build_full_ui(self) -> None:
+        self.full = tk.Frame(self.root, bg=BG)
+        self.full.pack(fill="both", expand=True)
+        self.full.columnconfigure(0, weight=1)
+        self.full.rowconfigure(4, weight=3)
+        self.full.rowconfigure(5, weight=2)
+
+        self._make_top_bar(self.full)
+        self._make_opacity_row(self.full)
+        self._make_build_selector(self.full)
+        self._make_stage_tabs(self.full)
+        self._make_content(self.full)
+        self._make_item_panel(self.full)
+        self._make_status(self.full)
+
+    def _button(self, parent, text, command, *, width=None, font_size=9, pad=4):
+        btn = tk.Button(
+            parent, text=text, command=command, font=(self.family, font_size),
+            bg=BG_ALT, fg=TEXT, activebackground=GOLD, activeforeground=BG,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BG_ALT,
+            highlightcolor=GOLD, padx=8, pady=pad, cursor="hand2",
+        )
+        if width:
+            btn.configure(width=width)
+        return btn
+
+    def _make_top_bar(self, parent) -> None:
+        bar = tk.Frame(parent, bg=BG_PANEL)
+        bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
+        bar.columnconfigure(0, weight=1)
+
+        title = tk.Label(bar, text=APP_TITLE, bg=BG_PANEL, fg=GOLD,
+                         font=(self.family, 13, "bold"), anchor="w")
+        title.grid(row=0, column=0, sticky="w", padx=(8, 4), pady=6)
+
+        pin = tk.Checkbutton(
+            bar, text="📌 항상 위", variable=self.topmost_var, command=self._apply_topmost,
+            bg=BG_PANEL, fg=TEXT_SOFT, activebackground=BG_PANEL, activeforeground=GOLD,
+            selectcolor=BG_ALT, font=(self.family, 9), bd=0, highlightthickness=0,
+            cursor="hand2",
+        )
+        pin.grid(row=0, column=1, padx=4)
+
+        mini = self._button(bar, "◻ 미니", self.toggle_mini, font_size=9)
+        mini.grid(row=0, column=2, padx=(4, 8))
+
+    def _make_opacity_row(self, parent) -> None:
+        row = tk.Frame(parent, bg=BG)
+        row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
+        row.columnconfigure(1, weight=1)
+
+        tk.Label(row, text="투명도", bg=BG, fg=DIM, font=(self.family, 9)).grid(row=0, column=0, sticky="w")
+        self.opacity_label = tk.Label(row, text=f"{self.opacity_var.get()}%", bg=BG, fg=GOLD_LIGHT,
+                                      font=(self.family, 9, "bold"), width=5, anchor="e")
+        self.opacity_label.grid(row=0, column=2, sticky="e")
+
+        scale = tk.Scale(
+            row, from_=60, to=100, orient="horizontal", variable=self.opacity_var,
+            command=self._apply_opacity, showvalue=0, bg=BG, fg=TEXT,
+            troughcolor=BG_ALT, activebackground=GOLD, highlightthickness=0, bd=0,
+            sliderrelief="flat", sliderlength=18, width=10,
+        )
+        scale.grid(row=0, column=1, sticky="ew", padx=8)
+
+    def _make_build_selector(self, parent) -> None:
+        box = tk.LabelFrame(parent, text=" 빌드 ", bg=BG_PANEL, fg=GOLD,
+                            font=(self.family, 9, "bold"), bd=1, relief="flat",
+                            labelanchor="nw")
+        box.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
+        box.columnconfigure(0, weight=1)
+
+        for i, build in enumerate(data.BUILDS):
+            rb = tk.Radiobutton(
+                box, variable=self.build_var, value=build["id"], command=self.on_build_change,
+                text=f"{build['name']}  ·  {build['ascendancy']}\n     {build['tagline']}",
+                bg=BG_PANEL, fg=TEXT, activebackground=BG_ALT, activeforeground=GOLD,
+                selectcolor=BG_ALT, font=(self.family, 9), anchor="w", justify="left",
+                bd=0, highlightthickness=1, highlightbackground=BG_PANEL,
+                cursor="hand2", padx=10, pady=3,
+            )
+            rb.grid(row=i, column=0, sticky="ew", padx=6, pady=1)
+
+    def _make_stage_tabs(self, parent) -> None:
+        wrap = tk.Frame(parent, bg=BG)
+        wrap.grid(row=3, column=0, sticky="ew", padx=10, pady=(2, 4))
+        for c in range(4):
+            wrap.columnconfigure(c, weight=1)
+
+        self.stage_buttons = {}
+        for i, (key, label, rng) in enumerate(present.stage_choices()):
+            btn = tk.Button(
+                wrap, text=f"{label}\n{rng}", command=lambda k=key: self.select_stage(k),
+                bg=BG_ALT, fg=TEXT, activebackground=GOLD, activeforeground=BG,
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=BG_ALT,
+                font=(self.family, 8), padx=2, pady=3, cursor="hand2", wraplength=105,
+            )
+            btn.grid(row=0, column=i, sticky="ew", padx=2)
+            self.stage_buttons[key] = btn
+
+    def _make_text(self, parent, height: int, font_size: int = 9):
+        """(프레임, 텍스트 위젯)을 돌려준다. 프레임을 부모에 grid 해서 쓴다."""
+        frame = tk.Frame(parent, bg=BG_PANEL)
+        text = tk.Text(
+            frame, height=height, wrap="word", bg=BG_PANEL, fg=TEXT,
+            insertbackground=GOLD, relief="flat", bd=0, padx=14, pady=10,
+            spacing1=1, spacing3=2, font=(self.family, font_size),
+            selectbackground=GOLD, selectforeground=BG, cursor="arrow",
+        )
+        sb = tk.Scrollbar(frame, orient="vertical", command=text.yview,
+                          bg=BG_ALT, troughcolor=BG_DEEP, activebackground=GOLD,
+                          bd=0, highlightthickness=0, width=10)
+        text.configure(yscrollcommand=sb.set)
+        text.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        self._configure_tags(text, font_size)
+        self._bind_wheel(text)
+        return frame, text
+
+    def _configure_tags(self, widget: tk.Text, size: int) -> None:
+        f = self.family
+        widget.tag_configure("h1", foreground=GOLD, font=(f, size + 4, "bold"), spacing1=2, spacing3=4)
+        widget.tag_configure("sub", foreground=TEXT_SOFT, font=(f, size))
+        widget.tag_configure("h2", foreground=GOLD_LIGHT, font=(f, size + 2, "bold"),
+                             spacing1=8, spacing3=3)
+        widget.tag_configure("h3", foreground=GOLD, font=(f, size, "bold"), spacing1=6, spacing3=2)
+        widget.tag_configure("body", foreground=TEXT, font=(f, size), lmargin1=2, lmargin2=2)
+        widget.tag_configure("body_bullet", foreground=TEXT, font=(f, size), lmargin1=10, lmargin2=22)
+        widget.tag_configure("skill", foreground="#FFFFFF", font=(f, size, "bold"), lmargin1=8, lmargin2=20)
+        widget.tag_configure("supp", foreground="#9FB4CC", font=(f, size - 1), lmargin1=22, lmargin2=32)
+        widget.tag_configure("note", foreground=DIM, font=(f, size - 1), lmargin1=22, lmargin2=30)
+        widget.tag_configure("dim", foreground=DIM, font=(f, size - 1))
+        widget.tag_configure("gap", font=(f, 3))
+        widget.tag_configure("footer", foreground="#6E747E", font=(f, size - 2), spacing1=4)
+        widget.tag_configure("warn", foreground=ORANGE, font=(f, size), lmargin1=10, lmargin2=20)
+        widget.tag_configure("verdict_good", foreground=GREEN, font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_ok", foreground="#A8D8A8", font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_mid", foreground=YELLOW, font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_bad", foreground="#C9A05C", font=(f, size + 3, "bold"), spacing1=3)
+
+    def _bind_wheel(self, widget: tk.Text) -> None:
+        def on_wheel(event):
+            try:
+                widget.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            except Exception:
+                pass
+            return "break"
+        widget.bind("<MouseWheel>", on_wheel)
+        widget.bind("<Button-4>", lambda e: widget.yview_scroll(-3, "units"))
+        widget.bind("<Button-5>", lambda e: widget.yview_scroll(3, "units"))
+
+    def _make_content(self, parent) -> None:
+        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
+        wrap.grid(row=4, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.rowconfigure(0, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        frame, text = self._make_text(wrap, height=18)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.content_text = text
+        text.configure(state="disabled")
+
+    def _make_item_panel(self, parent) -> None:
+        wrap = tk.Frame(parent, bg=BG)
+        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=(4, 4))
+        wrap.rowconfigure(1, weight=1)
+        wrap.columnconfigure(0, weight=1)
+
+        head = tk.Frame(wrap, bg=BG)
+        head.grid(row=0, column=0, sticky="ew", pady=(4, 3))
+        head.columnconfigure(1, weight=1)
+
+        tk.Label(head, text="🎯 아이템 감정", bg=BG, fg=GOLD,
+                 font=(self.family, 10, "bold")).grid(row=0, column=0, sticky="w")
+
+        auto = tk.Checkbutton(
+            head, text="자동 감지 (Ctrl+C)", variable=self.auto_clip_var,
+            command=self._on_auto_toggle, bg=BG, fg=TEXT_SOFT,
+            activebackground=BG, activeforeground=GOLD, selectcolor=BG_ALT,
+            font=(self.family, 9), bd=0, highlightthickness=0, cursor="hand2",
+        )
+        auto.grid(row=0, column=1, sticky="w", padx=8)
+
+        paste = self._button(head, "붙여넣기", self.on_paste, font_size=8)
+        paste.grid(row=0, column=2, padx=2)
+        sample = self._button(head, "예시", self.on_sample, font_size=8)
+        sample.grid(row=0, column=3, padx=2)
+        clear = self._button(head, "지우기", self.on_clear, font_size=8)
+        clear.grid(row=0, column=4, padx=2)
+
+        box = tk.Frame(wrap, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
+        box.grid(row=1, column=0, sticky="nsew", pady=(0, 2))
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        frame, text = self._make_text(box, height=9, font_size=9)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.item_text = text
+        text.configure(state="disabled")
+
+    def _make_status(self, parent) -> None:
+        self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
+        bar = tk.Label(parent, textvariable=self.status_var, bg=BG, fg=DIM,
+                       font=(self.family, 8), anchor="w")
+        bar.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 8))
+
+    # ------------------------------------------------------------------ 미니 모드
+    def _build_mini_ui(self) -> None:
+        self.mini_bar = tk.Frame(self.root, bg=BG_PANEL, highlightthickness=1,
+                                 highlightbackground="#2A3040")
+        self.mini_bar.columnconfigure(1, weight=1)
+
+        tk.Label(self.mini_bar, text="⚔️", bg=BG_PANEL, fg=GOLD,
+                 font=(self.family, 12, "bold")).grid(row=0, column=0, padx=(10, 6), pady=6)
+
+        self.mini_label = tk.Label(self.mini_bar, text="", bg=BG_PANEL, fg=TEXT,
+                                   font=(self.family, 9, "bold"), anchor="w")
+        self.mini_label.grid(row=0, column=1, sticky="ew")
+
+        self.mini_verdict = tk.Label(self.mini_bar, text="", bg=BG_PANEL, fg=GREEN,
+                                     font=(self.family, 9, "bold"))
+        self.mini_verdict.grid(row=0, column=2, padx=6)
+
+        expand = self._button(self.mini_bar, "▣ 펼치기", self.toggle_mini, font_size=8)
+        expand.grid(row=0, column=3, padx=(2, 8), pady=4)
+
+    def _update_mini_label(self) -> None:
+        text = present.mini_text(self.build_id, self.stage_key, None)
+        self.mini_label.configure(text=text)
+        if self.last_eval is not None:
+            colors = {3: GREEN, 2: "#A8D8A8", 1: YELLOW, 0: "#C9A05C"}
+            self.mini_verdict.configure(text=self.last_eval.verdict,
+                                        fg=colors.get(self.last_eval.rank, TEXT))
+        else:
+            self.mini_verdict.configure(text="")
+
+    def toggle_mini(self) -> None:
+        if not self.mini:
+            self._full_geometry = self.root.geometry()
+            self.full.pack_forget()
+            self.mini_bar.pack(fill="both", expand=True)
+            self.root.minsize(360, 44)
+            self.root.geometry("520x52")
+            self.mini = True
+        else:
+            self.mini_bar.pack_forget()
+            self.full.pack(fill="both", expand=True)
+            self.root.minsize(420, 460)
+            self.root.geometry(self._full_geometry or "480x820")
+            self.mini = False
+        self._update_mini_label()
+
+    # ------------------------------------------------------------------ 상태/설정
+    def _apply_topmost(self, *_args) -> None:
+        on = bool(self.topmost_var.get())
+        try:
+            self.root.attributes("-topmost", on)
+        except tk.TclError:
+            pass
+
+    def _apply_opacity(self, *_args) -> None:
+        value = int(self.opacity_var.get())
+        self.opacity_label.configure(text=f"{value}%")
+        try:
+            self.root.attributes("-alpha", max(0.35, value / 100.0))
+        except tk.TclError:
+            pass
+
+    def _set_status(self, message: str) -> None:
+        self.status_var.set(message)
+
+    def _on_auto_toggle(self) -> None:
+        state = "켜짐" if self.auto_clip_var.get() else "꺼짐"
+        self._set_status(f"자동 감지 {state} · 0.5초 간격")
+
+    # ------------------------------------------------------------------ 렌더링
+    def _render(self, widget: tk.Text, lines: List[Tuple[str, str]]) -> None:
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        for tag, text in lines:
+            widget.insert("end", text + "\n", tag)
+        widget.configure(state="disabled")
+
+    def refresh_stage(self) -> None:
+        lines = present.stage_lines(self.build_id, self.stage_key)
+        self._render(self.content_text, lines)
+        self.content_text.yview_moveto(0.0)
+        for key, btn in self.stage_buttons.items():
+            if key == self.stage_key:
+                btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT,
+                              font=(self.family, 8, "bold"))
+            else:
+                btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT,
+                              font=(self.family, 8))
+        self._update_mini_label()
+        self.root.title(f"{APP_TITLE} — {data.get_build(self.build_id)['short']} · "
+                        f"{data.stage_label(self.stage_key)}")
+
+    def select_stage(self, key: str) -> None:
+        if key not in data.STAGE_KEYS:
+            return
+        self.stage_key = key
+        self.refresh_stage()
+        self._set_status(f"{data.stage_label(key)} ({data.stage_range(key)}) 표시 중")
+
+    def on_build_change(self) -> None:
+        self.build_id = self.build_var.get()
+        self.refresh_stage()
+        if self.last_item_text:
+            self.evaluate_text(self.last_item_text, auto=False)
+        self._set_status(f"빌드 변경 → {data.get_build(self.build_id)['short']}")
+
+    def _render_item_hint(self) -> None:
+        lines = [("h2", "🎯 아이템 감정"),
+                 ("body", present.empty_item_hint().split("\n")[0]),
+                 ("body", present.empty_item_hint().split("\n")[1]),
+                 ("gap", ""),
+                 ("dim", "한글 클라이언트와 영문 클라이언트 Ctrl+C 텍스트를 모두 지원합니다.")]
+        self._render(self.item_text, lines)
+
+    # ------------------------------------------------------------------ 아이템 감정
+    def on_paste(self) -> None:
+        try:
+            text = self.root.clipboard_get()
+        except tk.TclError:
+            self._set_status("클립보드가 비어 있습니다. 게임에서 아이템을 Ctrl+C 로 복사하세요.")
+            return
+        if not text.strip():
+            self._set_status("클립보드가 비어 있습니다.")
+            return
+        self._last_clip = text
+        self.evaluate_text(text, auto=False)
+
+    def on_sample(self) -> None:
+        text = samples.DEFAULT_SAMPLE
+        if self.build_id == "arctic_cyclone":
+            text = samples.KO_WEAPON_COLD
+        elif self.build_id == "knight_squire":
+            text = samples.KO_BODY
+        self._last_clip = text
+        self.evaluate_text(text, auto=False)
+
+    def on_clear(self) -> None:
+        self.last_eval = None
+        self.last_item_text = ""
+        self._render_item_hint()
+        self._update_mini_label()
+        self._set_status("감정 결과를 지웠습니다.")
+
+    def evaluate_text(self, text: str, auto: bool = False) -> None:
+        item = items.parse_item(text)
+        if item.slot == "unknown" and not item.mods:
+            self._set_status("아이템 텍스트를 인식하지 못했습니다. 아이템에 마우스를 올리고 Ctrl+C 하세요.")
+            return
+        ev = evaluator.evaluate(item, self.build_id)
+        self.last_eval = ev
+        self.last_item_text = text
+        self._render(self.item_text, present.evaluation_lines(ev))
+        self.item_text.yview_moveto(0.0)
+        self._update_mini_label()
+        mode = "자동" if auto else "수동"
+        ilvl = item.item_level if item.item_level else "-"
+        self._set_status(f"{mode} 감정 · {item.slot_label} · {item.rarity_label} · ilvl {ilvl} "
+                         f"· {ev.verdict}")
+
+    # ------------------------------------------------------------------ 클립보드 폴링
+    def _poll_clipboard(self) -> None:
+        self._poll_job = self.root.after(POLL_MS, self._poll_clipboard)
+        if not self.auto_clip_var.get():
+            return
+        try:
+            text = self.root.clipboard_get()
+        except tk.TclError:
+            return
+        except Exception:
+            return
+        if not text or text == self._last_clip:
+            return
+        self._last_clip = text
+        if items.looks_like_item(text):
+            self.evaluate_text(text, auto=True)
+
+    # ------------------------------------------------------------------ 종료
+    def on_close(self) -> None:
+        try:
+            if self._poll_job is not None:
+                self.root.after_cancel(self._poll_job)
+        except Exception:
+            pass
+        geometry = self._full_geometry if self.mini else self.root.geometry()
+        _save_settings({
+            "build_id": self.build_id,
+            "stage_key": self.stage_key,
+            "topmost": bool(self.topmost_var.get()),
+            "opacity": int(self.opacity_var.get()),
+            "auto_clip": bool(self.auto_clip_var.get()),
+            "geometry": geometry,
+        })
+        self.root.destroy()
+
+
+def run() -> None:
+    root = tk.Tk()
+    DuelistHelperApp(root)
+    root.mainloop()

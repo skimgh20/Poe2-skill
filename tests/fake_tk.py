@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""tkinter 대체 스텁 — Tk 가 없는 환경에서 UI 배선을 검사하기 위한 최소 구현.
+
+실제 렌더링은 하지 않는다. 위젯 생성/옵션/메서드 호출이 예외 없이 이어지는지만
+확인한다(샌드박스에는 Tk 가 없어 창을 띄울 수 없기 때문).
+"""
+
+import types
+
+
+class TclError(Exception):
+    pass
+
+
+class _Var:
+    def __init__(self, master=None, value=None, **kw):
+        self._value = value
+
+    def get(self):
+        return self._value
+
+    def set(self, value):
+        self._value = value
+
+
+class StringVar(_Var):
+    def __init__(self, master=None, value="", **kw):
+        super().__init__(master, value)
+
+
+class IntVar(_Var):
+    def __init__(self, master=None, value=0, **kw):
+        super().__init__(master, value)
+
+
+class BooleanVar(_Var):
+    def __init__(self, master=None, value=False, **kw):
+        super().__init__(master, value)
+
+
+class _Widget:
+    def __init__(self, master=None, **kw):
+        self.master = master
+        self.options = dict(kw)
+        self.children = []
+        self._after = []
+        self._clip = ""
+        self._text_content = kw.get("text", "")
+        if master is not None and hasattr(master, "children"):
+            master.children.append(self)
+
+    # 배치
+    def grid(self, *a, **k):
+        return self
+
+    def pack(self, *a, **k):
+        return self
+
+    def grid_forget(self):
+        pass
+
+    def pack_forget(self):
+        pass
+
+    def grid_remove(self):
+        pass
+
+    # 설정
+    def configure(self, **kw):
+        self.options.update(kw)
+        if "text" in kw:
+            self._text_content = kw["text"]
+
+    config = configure
+
+    def cget(self, key):
+        return self.options.get(key)
+
+    def bind(self, *a, **k):
+        return "bind-id"
+
+    def columnconfigure(self, *a, **k):
+        pass
+
+    def rowconfigure(self, *a, **k):
+        pass
+
+    def winfo_children(self):
+        return list(self.children)
+
+    def winfo_width(self):
+        return 480
+
+    def winfo_height(self):
+        return 820
+
+    def destroy(self):
+        pass
+
+    def after(self, ms, func=None, *a):
+        self._after.append((ms, func))
+        return f"after-{len(self._after)}"
+
+    def after_cancel(self, *a):
+        pass
+
+    def clipboard_get(self, *a, **k):
+        if not self._clip:
+            raise TclError("clipboard is empty")
+        return self._clip
+
+    def clipboard_clear(self, *a, **k):
+        self._clip = ""
+
+    def clipboard_append(self, text, *a, **k):
+        self._clip += text
+
+
+class Tk(_Widget):
+    def __init__(self, *a, **k):
+        super().__init__(None, **k)
+        self._title = ""
+        self._geometry = "480x820+0+0"
+
+    def title(self, text=None):
+        if text is not None:
+            self._title = text
+        return self._title
+
+    def iconname(self, *a):
+        pass
+
+    def geometry(self, value=None):
+        if value is not None:
+            self._geometry = value
+        return self._geometry
+
+    def minsize(self, *a):
+        pass
+
+    def maxsize(self, *a):
+        pass
+
+    def attributes(self, *a, **k):
+        return 1
+
+    def protocol(self, *a, **k):
+        pass
+
+    def mainloop(self, *a, **k):
+        return None
+
+    def quit(self):
+        pass
+
+    def update(self):
+        pass
+
+    def update_idletasks(self):
+        pass
+
+
+class Frame(_Widget):
+    pass
+
+
+class LabelFrame(Frame):
+    pass
+
+
+class Label(_Widget):
+    pass
+
+
+class Button(_Widget):
+    def invoke(self):
+        cb = self.options.get("command")
+        if cb:
+            cb()
+
+
+class Checkbutton(_Widget):
+    pass
+
+
+class Radiobutton(_Widget):
+    def invoke(self):
+        cb = self.options.get("command")
+        if cb:
+            cb()
+
+
+class Scale(_Widget):
+    def set(self, value):
+        var = self.options.get("variable")
+        if var is not None:
+            var.set(value)
+
+
+class Scrollbar(_Widget):
+    def set(self, *a):
+        pass
+
+
+class Text(_Widget):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self.lines = []          # (text, tag)
+        self.tags = {}
+        self._state = kw.get("state", "normal")
+
+    def insert(self, index, text, tags=None):
+        self.lines.append((text, tags))
+
+    def delete(self, *a):
+        self.lines = []
+
+    def tag_configure(self, tag, **kw):
+        self.tags[tag] = kw
+
+    def tag_add(self, *a, **k):
+        pass
+
+    def yview(self, *a):
+        return (0.0, 1.0)
+
+    def yview_moveto(self, *a):
+        pass
+
+    def yview_scroll(self, *a):
+        pass
+
+    def see(self, *a):
+        pass
+
+    def get(self, *a):
+        return "".join(t for t, _tag in self.lines)
+
+    def configure(self, **kw):
+        super().configure(**kw)
+        if "state" in kw:
+            self._state = kw["state"]
+
+
+class font:
+    @staticmethod
+    def families(root=None):
+        return ("Malgun Gothic", "Segoe UI", "DejaVu Sans", "TkDefaultFont")
+
+    @staticmethod
+    def nametofont(name):
+        return None
+
+
+def build_module():
+    """가짜 tkinter 모듈을 만들어 돌려준다."""
+    mod = types.ModuleType("tkinter")
+    for obj in (Tk, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
+                Scale, Scrollbar, Text, StringVar, IntVar, BooleanVar, TclError):
+        setattr(mod, obj.__name__, obj)
+    font_mod = types.ModuleType("tkinter.font")
+    font_mod.families = font.families
+    font_mod.nametofont = font.nametofont
+    mod.font = font_mod
+    return mod, font_mod
