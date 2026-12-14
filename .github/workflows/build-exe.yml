@@ -1,1 +1,99 @@
-ci/build-exe.yml
+# PoE2 듀얼리스트 도우미 — Windows EXE 빌드 워크플로
+#
+# 사용법
+#  1) GitHub Actions 는 .github/workflows/ 아래 파일만 실행합니다.
+#     자동 실행을 원하면 이 파일을 .github/workflows/build-exe.yml 로 복사하세요.
+#     (저장소에서는 ci/ 를 원본으로 두고, 필요할 때만 workflows 경로에 사본을 둡니다.)
+#  2) v1.0.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
+#  3) Actions 탭에서 수동 실행(workflow_dispatch)하면 아티팩트만 만들어집니다.
+
+name: build-exe
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  test:
+    name: 단위 테스트
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Show Python / Tk version
+        run: |
+          python --version
+          python -c "import tkinter; print('tkinter', tkinter.TkVersion)"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  build:
+    name: EXE 빌드 (${{ github.ref_name }})
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pyinstaller>=6.0"
+
+      - name: Build PoE2-Duelist-Helper.exe
+        run: >
+          python -m PyInstaller
+          --noconfirm --clean
+          --onefile
+          --windowed
+          --noconsole
+          --name PoE2-Duelist-Helper
+          main.py
+
+      - name: Verify executable
+        run: |
+          if (-not (Test-Path "dist/PoE2-Duelist-Helper.exe")) {
+            throw "빌드 결과 dist/PoE2-Duelist-Helper.exe 가 없습니다."
+          }
+          Get-Item "dist/PoE2-Duelist-Helper.exe" | Format-List Name, Length, LastWriteTime
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PoE2-Duelist-Helper-windows
+          path: dist/PoE2-Duelist-Helper.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload to GitHub Release (tag push only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PoE2-Duelist-Helper.exe
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
