@@ -424,10 +424,7 @@ class Item:
         return any(m.key == key for m in self.mods)
 
     def value(self, key: str) -> float:
-        for m in self.mods:
-            if m.key == key:
-                return m.value
-        return 0.0
+        return sum(m.value for m in self.mods if m.key == key)
 
     def summary_line(self) -> str:
         parts = [f"[{self.slot_label}]", self.name or self.base or "(이름 없음)"]

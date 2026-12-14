@@ -46,6 +46,14 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     out.append(("h2", f"{data.stage_label(stage_key)}  ({st['level']})"))
     out.append(("body", st["headline"]))
     out.append(("gap", ""))
+    out.append(("h3", "🎯 지금 할 것"))
+    if st["passives"]:
+        out.append(("body_bullet", f"• 패시브 1순위: {st['passives'][0]}"))
+    if st["ascendancy"]:
+        out.append(("body_bullet", f"• 승천: {st['ascendancy'][0]}"))
+    if st["gear"]:
+        out.append(("body_bullet", f"• 장비: {st['gear'][0]}"))
+    out.append(("gap", ""))
 
     out.append(("h3", "주력 스킬 & 보조 젬 (우선순위 순)"))
     for sk in st["skills"]:
@@ -66,14 +74,16 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
         out.append(("body_bullet", f"• {c}"))
     out.append(("gap", ""))
 
-    out.append(("h3", labels["attr"]))
-    for p in st["passives"]:
-        out.append(("body_bullet", f"• {p}"))
+    out.append(("h3", labels["attr"] + " · 찍는 순서"))
+    for i, p in enumerate(st["passives"], start=1):
+        priority = f"{i}순위" if i <= 2 else "그다음"
+        out.append(("body_bullet", f"{i}. [{priority}] {p}"))
+    out.append(("note", "핵심 노드부터 찍고, 길목 노드는 가장 짧은 경로로 연결하세요."))
     out.append(("gap", ""))
 
     out.append(("h3", "승천 순서"))
-    for a in st["ascendancy"]:
-        out.append(("body_bullet", f"• {a}"))
+    for i, a in enumerate(st["ascendancy"], start=1):
+        out.append(("body_bullet", f"{i}. {a}"))
     out.append(("gap", ""))
 
     out.append(("h3", "장비 우선순위"))
@@ -101,6 +111,10 @@ def evaluation_lines(ev: Evaluation, limit_matched: int = 6) -> List[Line]:
     it = ev.item
     out: List[Line] = []
     out.append(("h2", "🎯 아이템 감정 결과"))
+    action_tag = "verdict_good" if ev.action.startswith("🟢") else (
+        "verdict_mid" if ev.action.startswith("🟡") else "verdict_bad")
+    out.append((action_tag, ev.action))
+    out.append(("note", ev.action_reason))
     out.append(("body", it.summary_line()))
     if it.base and it.base != it.name:
         out.append(("dim", f"베이스: {it.base}"))
@@ -134,6 +148,13 @@ def evaluation_lines(ev: Evaluation, limit_matched: int = 6) -> List[Line]:
         out.append(("h3", "메모"))
         for n in ev.notes:
             out.append(("note", "• " + n))
+    if it.unknown_lines:
+        out.append(("h3", f"인식 못한 옵션 {len(it.unknown_lines)}개"))
+        for line in it.unknown_lines[:4]:
+            out.append(("warn", "• " + line))
+        if len(it.unknown_lines) > 4:
+            out.append(("warn", f"• 외 {len(it.unknown_lines) - 4}개"))
+        out.append(("note", "이 옵션들은 점수에 반영되지 않았습니다."))
     out.append(("gap", ""))
     out.append(("footer", data.NAME_LEGEND))
     return out

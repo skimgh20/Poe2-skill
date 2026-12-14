@@ -463,7 +463,7 @@ class DuelistHelperApp:
             pass
         if self.last_eval is not None:
             colors = {3: GREEN, 2: "#A8D8A8", 1: YELLOW, 0: "#C9A05C"}
-            self.mini_verdict.configure(text=self.last_eval.verdict,
+            self.mini_verdict.configure(text=self.last_eval.action_short,
                                         fg=colors.get(self.last_eval.rank, TEXT))
         else:
             self.mini_verdict.configure(text="")
@@ -737,8 +737,8 @@ class DuelistHelperApp:
         self._update_mini_label()
         mode = "자동" if auto else "수동"
         ilvl = item.item_level if item.item_level else "-"
-        self._set_status(f"{mode} 감정 · {item.slot_label} · {item.rarity_label} · ilvl {ilvl} "
-                         f"· {ev.verdict}")
+        self._set_status(f"{mode} 감정 · {ev.action} · {item.slot_label} · "
+                         f"{item.rarity_label} · ilvl {ilvl} · {ev.verdict}")
 
     # ------------------------------------------------------------------ 클립보드 폴링
     def _poll_clipboard(self) -> None:

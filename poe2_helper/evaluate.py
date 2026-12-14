@@ -24,7 +24,7 @@ VERDICTS = [
     "🔥 졸업급/강추",
 ]
 
-# (가중치, 기준 수치) — 기준 수치 대비 실제 값으로 0.5~1.6배 보정
+# (가중치, 기준 수치) — 기준 수치 대비 실제 값으로 0.2~1.6배 보정
 WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "weapon_2h": {
         "phys_pct": (12, 120), "adds_phys": (10, 18), "attack_speed": (9, 12),
@@ -350,12 +350,48 @@ class Evaluation:
     def verdict_line(self) -> str:
         return f"{self.verdict}  ·  적합도 {int(round(self.ratio * 100))}%"
 
+    @property
+    def action(self) -> str:
+        """게임 중 바로 판단할 행동: 먹어 / 보관 / 버려."""
+        unknown = len(self.item.unknown_lines)
+        if unknown >= 2 and self.rank < 2:
+            return "🟡 판단 보류 · 일단 보관"
+        if self.rank >= 3:
+            return "🟢 먹어 · 착용 후보"
+        if self.rank == 2:
+            return "🟢 먹어 · 교체 후보"
+        if self.item.rarity == "unique":
+            return "🟡 보관 · 고유 아이템 확인"
+        if self.rank == 1:
+            if self.item.rarity == "rare" and (self.item.item_level or 0) >= 65:
+                return "🟡 보관 · 제작/거래 베이스 확인"
+            return "🟡 임시로만 · 곧 교체"
+        return "🔴 버려 · 상점/분해"
+
+    @property
+    def action_short(self) -> str:
+        return self.action.split(" · ")[0]
+
+    @property
+    def action_reason(self) -> str:
+        unknown = len(self.item.unknown_lines)
+        if unknown >= 2 and self.rank < 2:
+            return f"인식 못한 옵션 {unknown}개가 있어 실제 등급이 더 높을 수 있습니다."
+        if self.rank >= 2:
+            matched = ", ".join(label for label, _score in self.matched[:3])
+            return f"핵심 옵션이 맞습니다: {matched}" if matched else "현재 빌드에 잘 맞습니다."
+        if self.item.rarity == "unique":
+            return "이 빌드 기준 등급과 별개로, 고유 효과와 거래 가치를 먼저 확인하세요."
+        if self.missing:
+            return "빠진 핵심 옵션: " + ", ".join(self.missing[:3])
+        return "현재 빌드에 필요한 옵션이 부족합니다."
+
 
 def _scale(value: float, typical: float) -> float:
     if typical <= 0:
         return 1.0
     ratio = value / typical
-    return max(0.5, min(1.6, ratio))
+    return max(0.2, min(1.6, ratio))
 
 
 def evaluate(item: Item, build_id: str) -> Evaluation:
@@ -368,41 +404,48 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
     bias = BUILD_BIAS.get(build_id, {})
 
     contributions: List[Tuple[str, float]] = []
-    seen = set()
+    # 고정 속성과 일반 속성처럼 같은 키가 여러 줄이면 수치를 합산한다.
+    totals: Dict[str, Tuple[str, float]] = {}
     for mod in item.mods:
-        if mod.key in seen:
-            continue  # 같은 키가 여러 줄이면 첫 줄만 반영
-        seen.add(mod.key)
         if mod.key == "rarity" and item.is_weapon:
             continue
-        weight, typical = table.get(mod.key, (0.0, 0.0))
+        label, total = totals.get(mod.key, (mod.label, 0.0))
+        totals[mod.key] = (label, total + mod.value)
+    for key, (label, value) in totals.items():
+        weight, typical = table.get(key, (0.0, 0.0))
         if weight <= 0:
             continue
-        mult = bias.get(mod.key, 1.0)
-        contribution = weight * mult * _scale(mod.value, typical)
-        contributions.append((mod.label, round(contribution, 2)))
+        mult = bias.get(key, 1.0)
+        contribution = weight * mult * _scale(value, typical)
+        contributions.append((label, round(contribution, 2)))
 
     mod_score = sum(c[1] for c in contributions)
-    # 현실적인 상한: 레어 6줄, 마법 4줄, 고유 8줄까지만 최대로 본다.
-    adjusted = sorted((w * bias.get(k, 1.0) for k, (w, _t) in table.items()), reverse=True)
+    # 현실적인 상한: 레어 6줄, 마법 4줄, 고유 6줄까지만 최대로 본다.
+    # 비선호 옵션의 가중치를 낮출 때 최대 점수까지 같이 낮추면, 다른 빌드용
+    # 아이템도 적합도가 부풀어 오른다. 상한은 선호 배수만 반영한다.
+    adjusted = sorted((w * max(1.0, bias.get(k, 1.0)) for k, (w, _t) in table.items()),
+                      reverse=True)
     slots = {"rare": 6, "magic": 4, "unique": 6}.get(item.rarity, 4)
     ev.max_score = sum(adjusted[:slots]) or 1.0
     ev.score = mod_score
     ev.matched = sorted(contributions, key=lambda c: -c[1])
 
     # --- 기본 수치 기여 ---
+    # 얻을 수 없는 기본 수치까지 최대 점수에 넣으면 마법봉·반지 등이
+    # 구조적으로 낮은 등급을 받으므로, 해당 슬롯에만 상한을 더한다.
     base_score = 0.0
-    if item.is_weapon:
+    if item.slot in ("weapon_1h", "weapon_2h", "other_weapon"):
         dps = item.phys_dps
         if dps:
             base_score = min(15.0, dps / 40.0)
+            ev.max_score += 15.0
             ev.notes.append(f"기본 물리 DPS 약 {dps:.0f} (아이템 자체 수치 기준)")
-        ev.max_score += 15.0
-    else:
+    elif item.slot in ("helmet", "body", "gloves", "boots", "shield", "focus"):
         total_def = (item.base_stats.get("armour", 0) + item.base_stats.get("evasion", 0)
                      + item.base_stats.get("es", 0))
-        base_score = min(8.0, total_def / 200.0)
-        ev.max_score += 8.0
+        if total_def > 0:
+            base_score = min(8.0, total_def / 200.0)
+            ev.max_score += 8.0
     ev.score += base_score
 
     ev.ratio = min(1.0, ev.score / ev.max_score) if ev.max_score else 0.0
