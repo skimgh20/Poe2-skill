@@ -78,7 +78,7 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     for i, p in enumerate(st["passives"], start=1):
         priority = f"{i}순위" if i <= 2 else "그다음"
         out.append(("body_bullet", f"{i}. [{priority}] {p}"))
-    out.append(("note", "핵심 노드부터 찍고, 길목 노드는 가장 짧은 경로로 연결하세요."))
+    out.append(("note", "위에서부터 순서대로 찍으면 됩니다. 괄호 안 영문은 게임 패시브 트리 검색창에 넣을 이름입니다."))
     out.append(("gap", ""))
 
     out.append(("h3", "승천 순서"))
