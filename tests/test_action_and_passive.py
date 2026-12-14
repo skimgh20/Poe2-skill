@@ -74,5 +74,14 @@ class PassiveOrderTest(unittest.TestCase):
         self.assertIn("2. [2순위]", text)
 
 
+class SkillLevelGuideTest(unittest.TestCase):
+    def test_every_stage_shows_skill_level_guide(self):
+        for stage in ("act1", "act2", "act3_4", "act5_6"):
+            text = present.stage_text("charged_slash", stage)
+            self.assertIn("스킬 레벨은 몇까지?", text)
+        self.assertIn("젬 5레벨", present.stage_text("charged_slash", "act1"))
+        self.assertIn("20레벨이 목표", present.stage_text("charged_slash", "act5_6"))
+
+
 if __name__ == "__main__":
     unittest.main()

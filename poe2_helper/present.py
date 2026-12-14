@@ -33,6 +33,31 @@ def header_text(build_id: str, stage_key: str) -> str:
     return f"{b['name']} · {data.stage_label(stage_key)} ({data.stage_range(stage_key)})"
 
 
+# 액트 구간별 스킬 젬 레벨 안내 — 주력은 가능한 최대, 보조는 그다음.
+SKILL_LEVEL_GUIDE = {
+    "act1": [
+        "주력 스킬은 미가공 젬이 떨어질 때마다 올려라. 캐릭터 15레벨쯤이면 젬 5레벨이 목표다.",
+        "보조 스킬은 여유 젬이 있을 때만 올려라.",
+        "준비 태세만 만드는 스킬은 레벨을 올리지 마라. 마나만 늘어난다.",
+    ],
+    "act2": [
+        "주력 스킬은 계속 가능한 최대 레벨로 올려라. 미가공 젬은 주력부터 쓴다.",
+        "보조 스킬은 주력을 올리고 남는 젬으로 올려라.",
+        "마나가 모자라서 스킬을 못 돌리면 한 단계 낮춰라. 못 쓰는 고레벨보다 계속 쓰는 저레벨이 세다.",
+    ],
+    "act3_4": [
+        "주력 스킬은 가능한 최대 레벨을 유지해라.",
+        "보조 스킬도 주력 다음으로 올려라. 보스용 스킬을 먼저 올리면 좋다.",
+        "레벨을 올렸는데 마나가 막히면 한 단계 낮춰라.",
+    ],
+    "act5_6": [
+        "주력 스킬 젬 20레벨이 목표다. 20레벨 젬은 캐릭터 레벨 90이 필요하다.",
+        "장비의 +스킬 레벨 옵션으로 21레벨 이상을 노려라.",
+        "보조 스킬도 20레벨까지 올려라. 마나가 막히면 주력부터 챙겨라.",
+    ],
+}
+
+
 def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     b = data.get_build(build_id)
     st = data.get_stage(build_id, stage_key)
@@ -62,6 +87,11 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
             out.append(("supp", "   보조: " + " → ".join(sk["supports"])))
         if sk.get("note"):
             out.append(("note", "   " + sk["note"]))
+    out.append(("gap", ""))
+
+    out.append(("h3", "스킬 레벨은 몇까지?"))
+    for line in SKILL_LEVEL_GUIDE.get(stage_key, []):
+        out.append(("body_bullet", f"• {line}"))
     out.append(("gap", ""))
 
     out.append(("h3", labels["spirit"]))

@@ -153,7 +153,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**160개 테스트 100% 통과** 기준입니다.
+**161개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -218,7 +218,7 @@ poe2-duelist-helper/
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 160개
+├─ tests/                  # unittest 161개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md
