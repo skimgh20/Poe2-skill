@@ -59,7 +59,7 @@ class ViewTabTest(ui_fixture.FakeTkUiTest):
         self.app.set_view("item")
         self.app.on_sample()
         self.assertIsNotNone(self.app.last_eval)
-        self.assertIn("먹어", self.app.status_var.get() + self.app.item_text.get())
+        self.assertIn("확정", self.app.status_var.get() + self.app.item_text.get())
 
     def test_item_tab_shrinks_window_less_than_guide_height(self):
         # 아이템 화면으로 갈 때 창은 가이드 높이의 60%만 줄어서 감정 패널이 커진다.

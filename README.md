@@ -5,7 +5,7 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 
 - 파이썬 표준 라이브러리(`tkinter`)만 사용 → PyInstaller `--onefile` 빌드가 의존성 문제 없이 깔끔합니다.
 - 한글 클라이언트와 영문 클라이언트의 **Ctrl+C 아이템 텍스트를 모두** 읽어, 현재 선택한 빌드 기준으로
-  `🟢 먹어 · 착용 후보` / `🟡 보관` / `🔴 버려 · 상점/분해` 행동 판정과 등급·근거를 보여 줍니다.
+  `🟢 확정` / `🟡 임시` / `🔴 버림` 세 가지 행동 판정과 적합도·근거를 보여 줍니다.
 - **직업 선택(⚔️ 듀얼리스트 / 🔮 위치 / ✨ 소서리스) → 빌드 선택 → 액트 4구간** 순서로 좁혀 들어갑니다.
 - 아이템 감정은 **버튼 한 번(또는 전역 `F9`)** 으로 켜고 끕니다 — 끄면 감정 패널이 접혀 빌드 가이드만 깔끔하게 남습니다.
 
@@ -153,7 +153,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**159개 테스트 100% 통과** 기준입니다.
+**160개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -161,7 +161,7 @@ python -m unittest discover -s tests -v
 | `tests/test_evaluate.py` | 빌드별 채점·등급·핵심 옵션 누락 + **직업별 가중치**(소환수 셉터/카오스 완드/물리 주문 지팡이/ES 집중구, 교차 직업 오판 방지) |
 | `tests/test_data.py` | **11빌드 × 4액트** 데이터 완전성, 직업 소속, 한글/영문 병기, 출처 |
 | `tests/test_present.py` | 화면 텍스트 조립, 직업별 문구·직업 필터 |
-| `tests/test_action_and_passive.py` | **먹어/보관/버려 판정**, 인식 못한 옵션 표시, 패시브 찍는 순서 |
+| `tests/test_action_and_passive.py` | **확정/임시/버림 판정**, 인식 못한 옵션 표시, 패시브 찍는 순서 |
 | `tests/test_ui_guide_toggle.py` | **메뉴 탭(빌드/아이템/둘 다)** — 화면 전환, 창 축소, 상태 저장 |
 | `tests/test_sorceress.py` | **소서리스 4빌드** 냉기/화염/번개 지팡이·진 소환수 셉터 감정, 가이드 문구 |
 | `tests/test_ui_source.py` | UI 문법/표준 라이브러리만 사용/필수 기능(직업 선택·감별 토글·F9) 존재 |
@@ -218,7 +218,7 @@ poe2-duelist-helper/
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 159개
+├─ tests/                  # unittest 160개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md

@@ -25,14 +25,14 @@ class SorceressEvaluateTest(unittest.TestCase):
         self.assertGreater(ice.ratio, ember.ratio)
         self.assertGreater(ice.ratio, djinn.ratio)
         self.assertGreaterEqual(ice.rank, 2)
-        self.assertIn("먹어", ice.action)
+        self.assertIn("확정", ice.action)
 
     def test_fire_staff_fits_ember_best(self):
         ember = ev(samples.KO_SORC_FIRE_STAFF, "ember_firestorm_stormweaver")
         ice = ev(samples.KO_SORC_FIRE_STAFF, "ice_nova_chronomancer")
         self.assertGreater(ember.ratio, ice.ratio)
         self.assertGreaterEqual(ember.rank, 2)
-        self.assertIn("먹어", ember.action)
+        self.assertIn("확정", ember.action)
 
     def test_minion_sceptre_fits_djinn_best(self):
         djinn = ev(samples.KO_WITCH_SCEPTRE, "djinn_varashta")
@@ -47,7 +47,7 @@ class SorceressEvaluateTest(unittest.TestCase):
         self.assertGreater(spark.ratio, ice.ratio)
         self.assertGreater(spark.ratio, ember.ratio)
         self.assertGreaterEqual(spark.rank, 2)
-        self.assertIn("먹어", spark.action)
+        self.assertIn("확정", spark.action)
 
     def test_sorceress_guide_text_has_passive_order(self):
         text = present.stage_text("ice_nova_chronomancer", "act3_4")

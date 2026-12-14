@@ -337,6 +337,8 @@ BASE_STAT_PATTERNS = [
     ("phys", re.compile(r"^physical damage:\s*(\d+)\s*[~-]\s*(\d+)", re.I)),
     ("ele", re.compile(r"^원소 피해:\s*(\d+)\s*[~-]\s*(\d+)")),
     ("ele", re.compile(r"^elemental damage:\s*(\d+)\s*[~-]\s*(\d+)", re.I)),
+    ("ele", re.compile(r"^(?:냉기|화염|번개) 피해:\s*(\d+)\s*[~-]\s*(\d+)")),
+    ("ele", re.compile(r"^(?:cold|fire|lightning) damage:\s*(\d+)\s*[~-]\s*(\d+)", re.I)),
     ("aps", re.compile(r"^초당 공격 횟수:?\s*(\d+(?:\.\d+)?)")),
     ("aps", re.compile(r"^attacks per second:?\s*(\d+(?:\.\d+)?)", re.I)),
     ("crit", re.compile(r"^치명타 명중 확률:?\s*(\d+(?:\.\d+)?)")),
@@ -555,7 +557,20 @@ def parse_item(text: str) -> Item:
             item.rarity = _parse_rarity(line.split(":", 1)[1] if ":" in line else line)
             continue
 
-        # 요구사항
+        # 요구사항 (한 줄 표기: "요구 사항: 레벨 16, 16 힘, 16 민첩")
+        if low.startswith(("요구사항:", "요구 사항:", "requirements:")) and \
+                line.split(":", 1)[1].strip():
+            rest = line.split(":", 1)[1]
+            m = re.search(r"(?:레벨|level)\s*(\d+)", rest, re.I)
+            if m:
+                item.req_level = int(m.group(1))
+            for attr, names in (("req_str", ("힘", "str", "strength")),
+                                ("req_dex", ("민첩", "dex", "dexterity")),
+                                ("req_int", ("지능", "int", "intelligence"))):
+                m = re.search(r"(\d+)\s*(?:" + "|".join(names) + r")", rest, re.I)
+                if m:
+                    setattr(item, attr, int(m.group(1)))
+            continue
         if low.rstrip(":") in ("요구사항", "요구 사항", "requirements"):
             in_requirements = True
             continue

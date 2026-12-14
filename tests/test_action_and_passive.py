@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""먹어/보관/버려 판정과 패시브 순서 표시 테스트."""
+"""확정/임시/버림 판정과 패시브 순서 표시 테스트."""
 
 import os
 import sys
@@ -15,22 +15,48 @@ from poe2_helper.items import parse_item
 class ItemActionTest(unittest.TestCase):
     def test_good_item_says_pick_up(self):
         ev = evaluate(parse_item(samples.KO_BOOTS), "arctic_cyclone")
-        self.assertTrue(ev.action.startswith("🟢 먹어"))
-        self.assertEqual(ev.action_short, "🟢 먹어")
-        self.assertIn("먹어", present.evaluation_text(ev))
+        self.assertTrue(ev.action.startswith("🟢 확정"))
+        self.assertEqual(ev.action_short, "🟢 확정")
+        self.assertIn("확정", present.evaluation_text(ev))
 
     def test_trash_item_says_discard(self):
         ev = evaluate(parse_item(samples.KO_TRASH_RING), "bleed_cyclone")
-        self.assertTrue(ev.action.startswith("🔴 버려"))
-        self.assertIn("버려", present.evaluation_text(ev))
+        self.assertTrue(ev.action.startswith("🔴 버림"))
+        self.assertIn("버림", present.evaluation_text(ev))
 
-    def test_unknown_mods_hold_judgement(self):
+    def test_unknown_mods_become_temporary(self):
         text = samples.KO_TRASH_RING + "알 수 없는 신규 옵션 +10\n또 다른 신규 옵션 +20\n"
         ev = evaluate(parse_item(text), "bleed_cyclone")
-        self.assertIn("판단 보류", ev.action)
+        self.assertTrue(ev.action.startswith("🟡 임시"))
         rendered = present.evaluation_text(ev)
         self.assertIn("인식 못한 옵션 3개", rendered)
         self.assertIn("알 수 없는 신규 옵션", rendered)
+
+    def test_screenshot_sword_parses_base_cold_and_requirements(self):
+        # 실제 게임 표기: "냉기 피해: 13-18 (cold)" 기본 수치와 한 줄 요구 사항.
+        text = """아이템 종류: 양손 검
+아이템 희귀도: 마법
+얼음 같은 파문 장검
+--------
+물리 피해: 20-40
+냉기 피해: 13-18 (cold)
+초당 공격 횟수: 1.40
+--------
+요구 사항: 레벨 16, 16 힘, 16 민첩
+--------
+아이템 레벨: 20
+--------
+출혈 확률 +7%
+공격 속도 6.8% 증가
+냉기 피해 4.3% 증가
+"""
+        item = parse_item(text)
+        self.assertEqual(item.unknown_lines, [])
+        self.assertEqual(item.req_level, 16)
+        self.assertEqual(item.req_str, 16)
+        self.assertEqual(item.req_dex, 16)
+        ev = evaluate(item, "arctic_cyclone")
+        self.assertTrue(ev.action_short in ("🟢 확정", "🟡 임시", "🔴 버림"))
 
     def test_duplicate_mods_are_summed(self):
         item = parse_item(samples.KO_BOOTS + "최대 생명력 +20\n")

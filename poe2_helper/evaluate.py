@@ -18,10 +18,10 @@ from . import data
 from .items import Item
 
 VERDICTS = [
-    "🪙 상점/분해",
-    "🟡 임시용",
-    "✅ 쓸만함 (교체 고려)",
-    "🔥 졸업급/강추",
+    "🔴 버림",
+    "🟡 임시",
+    "🟢 확정",
+    "🟢 확정",
 ]
 
 # (가중치, 기준 수치) — 기준 수치 대비 실제 값으로 0.2~1.6배 보정
@@ -410,21 +410,19 @@ class Evaluation:
 
     @property
     def action(self) -> str:
-        """게임 중 바로 판단할 행동: 먹어 / 보관 / 버려."""
-        unknown = len(self.item.unknown_lines)
-        if unknown >= 2 and self.rank < 2:
-            return "🟡 판단 보류 · 일단 보관"
-        if self.rank >= 3:
-            return "🟢 먹어 · 착용 후보"
-        if self.rank == 2:
-            return "🟢 먹어 · 교체 후보"
+        """게임 중 바로 판단할 행동은 셋뿐: 확정 / 임시 / 버림."""
+        if self.rank >= 2:
+            return "🟢 확정 · 바로 착용"
         if self.item.rarity == "unique":
-            return "🟡 보관 · 고유 아이템 확인"
+            return "🟡 임시 · 고유 효과 확인"
         if self.rank == 1:
             if self.item.rarity == "rare" and (self.item.item_level or 0) >= 65:
-                return "🟡 보관 · 제작/거래 베이스 확인"
-            return "🟡 임시로만 · 곧 교체"
-        return "🔴 버려 · 상점/분해"
+                return "🟡 임시 · 제작/거래 베이스"
+            return "🟡 임시 · 곧 교체"
+        if len(self.item.unknown_lines) >= 2:
+            # 인식 못한 옵션이 많으면 버리라고 단정하지 않고 임시로 둔다.
+            return "🟡 임시 · 옵션 확인"
+        return "🔴 버림 · 상점/분해"
 
     @property
     def action_short(self) -> str:
@@ -432,14 +430,13 @@ class Evaluation:
 
     @property
     def action_reason(self) -> str:
-        unknown = len(self.item.unknown_lines)
-        if unknown >= 2 and self.rank < 2:
-            return f"인식 못한 옵션 {unknown}개가 있어 실제 등급이 더 높을 수 있습니다."
         if self.rank >= 2:
             matched = ", ".join(label for label, _score in self.matched[:3])
             return f"핵심 옵션이 맞습니다: {matched}" if matched else "현재 빌드에 잘 맞습니다."
         if self.item.rarity == "unique":
-            return "이 빌드 기준 등급과 별개로, 고유 효과와 거래 가치를 먼저 확인하세요."
+            return "고유 효과와 거래 가치를 먼저 확인하세요."
+        if self.rank == 0 and len(self.item.unknown_lines) >= 2:
+            return f"인식 못한 옵션 {len(self.item.unknown_lines)}개가 있어 일단 임시로 둡니다."
         if self.missing:
             return "빠진 핵심 옵션: " + ", ".join(self.missing[:3])
         return "현재 빌드에 필요한 옵션이 부족합니다."
