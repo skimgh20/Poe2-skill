@@ -62,7 +62,7 @@ class UiSourceTest(unittest.TestCase):
             "PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스)",  # 창 제목
             "toggle_eval",         # 감별 ON/OFF 버튼
             "set_eval_enabled",    # 감별 상태 적용
-            "_hide_item_panel",    # 감별 패널 접기
+            "set_view",            # 메뉴 탭 (빌드/아이템/둘 다)
             "grid_remove",         # 패널 숨김
             "on_f9_key",           # 창 안 F9
             "GlobalHotkey",        # 전역 F9 등록

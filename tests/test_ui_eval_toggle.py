@@ -58,7 +58,7 @@ class EvalToggleTest(ui_fixture.FakeTkUiTest):
         self.app.toggle_eval()
         self.assertEqual(self.app.full.rowcfg[6]["weight"], 0)   # 숨은 행 공간 정리
         self.app.toggle_eval()
-        self.assertEqual(self.app.full.rowcfg[6]["weight"], 2)
+        self.assertEqual(self.app.full.rowcfg[6]["weight"], 3)
 
     def test_off_state_keeps_last_verdict_but_stops_detection(self):
         self.app.on_sample()

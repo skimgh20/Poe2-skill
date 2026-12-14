@@ -4,10 +4,11 @@
 구성
 ----
 * 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / 항상 위 / 미니 모드 / 투명도
-* 직업 선택(⚔️ 듀얼리스트 / 🔮 위치 / ✨ 소서리스) → 그 직업의 빌드 선택 → 액트 탭(4구간)
-  → 스킬·정신력·콤보·패시브·승천·장비 패널 (빌드 가이드는 접어 아이템 감정만 남길 수 있음)
-* 하단: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
-  — 감별 OFF 면 이 패널을 접어 빌드 가이드만 남긴다.
+* 메뉴 탭: 📖 빌드 / 🎯 아이템 / ▦ 둘 다 — 눌러서 보는 화면을 바꾼다.
+  빌드나 아이템 하나만 보면 창이 확 작아진다.
+* 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
+* 아이템 화면: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
+  — 감별 OFF 면 이 패널을 접는다.
 * Windows 에서는 전역 F9 단축키(poe2_helper/hotkey.py, 표준 라이브러리 ctypes)로
   게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
 
@@ -48,6 +49,9 @@ POLL_MS = 500
 HOTKEY_POLL_MS = 100      # 전역 F9 감지 큐를 확인하는 주기
 EVAL_ON_TEXT = "🔍 감별 ON (F9)"
 EVAL_OFF_TEXT = "🔍 감별 OFF (F9)"
+# 메뉴 탭 — 빌드만 / 아이템만 / 둘 다
+VIEW_TABS = (("build", "📖 빌드"), ("item", "🎯 아이템"), ("both", "▦ 둘 다"))
+VIEW_MODES = tuple(key for key, _label in VIEW_TABS)
 
 
 def _settings_path() -> str:
@@ -122,8 +126,10 @@ class DuelistHelperApp:
         self.last_item_text = ""
         # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
         self.eval_on = bool(self.settings.get("eval_on", True))
-        # 빌드 가이드 접기 — 빌드는 한 번 정하면 그대로라, 감정 패널만 남길 수 있게 한다.
-        self.guide_open = bool(self.settings.get("guide_open", True))
+        # 메뉴 탭 상태 — 예전 guide_open 설정도 이어받는다(접었으면 아이템 화면).
+        self.view_mode = self.settings.get("view_mode")
+        if self.view_mode not in VIEW_MODES:
+            self.view_mode = "both" if self.settings.get("guide_open", True) else "item"
         self._guide_height = 0
         self.hotkey: Optional[hotkeys.GlobalHotkey] = None
 
@@ -135,7 +141,7 @@ class DuelistHelperApp:
         self._apply_opacity()
         # 저장된 상태 반영: 시작할 때는 사용자가 꺼 둔 자동 감지 값을 덮어쓰지 않는다.
         self._apply_eval_state(announce=False, sync_auto=False)
-        self._apply_guide_state()
+        self._apply_view_state()
         self._setup_hotkey()
         self.refresh_stage()
         self._render_item_hint()
@@ -216,7 +222,18 @@ class DuelistHelperApp:
             padx=8, pady=6, cursor="hand2",
         )
         self.eval_toggle_btn.grid(row=1, column=0, columnspan=3, sticky="ew",
-                                  padx=8, pady=(0, 8))
+                                  padx=8, pady=(0, 6))
+
+        # 메뉴 탭 — 빌드 / 아이템 / 둘 다. 하나만 보면 창이 작아진다.
+        tabs = tk.Frame(bar, bg=BG_PANEL)
+        tabs.grid(row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(0, 8))
+        self.view_buttons = {}
+        for i, (key, label) in enumerate(VIEW_TABS):
+            tabs.columnconfigure(i, weight=1)
+            btn = self._button(tabs, label, lambda k=key: self.set_view(k),
+                               font_size=10, pad=5)
+            btn.grid(row=0, column=i, sticky="ew", padx=2)
+            self.view_buttons[key] = btn
 
     def _make_opacity_row(self, parent) -> None:
         row = tk.Frame(parent, bg=BG)
@@ -240,9 +257,6 @@ class DuelistHelperApp:
                                      font=(self.family, 8))
         self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
 
-        self.guide_toggle_btn = self._button(
-            row, "📖 빌드 접기", self.toggle_guide, font_size=8)
-        self.guide_toggle_btn.grid(row=0, column=4, sticky="e", padx=(6, 0))
 
     def _make_class_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 직업 ", bg=BG_PANEL, fg=GOLD,
@@ -440,7 +454,12 @@ class DuelistHelperApp:
                        font=(self.family, 8), anchor="w")
         bar.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
 
-    # ------------------------------------------------------------------ 빌드 가이드 접기
+    # ------------------------------------------------------------------ 메뉴 탭 (빌드/아이템/둘 다)
+    @property
+    def guide_open(self) -> bool:
+        """예전 이름 호환 — 빌드 화면이 보이는지."""
+        return self.view_mode in ("build", "both")
+
     def _guide_frames(self):
         frames = []
         for name in ("class_box", "build_box", "stage_wrap", "content_wrap"):
@@ -449,46 +468,69 @@ class DuelistHelperApp:
                 frames.append(frame)
         return frames
 
+    def set_view(self, mode: str) -> None:
+        if mode not in VIEW_MODES or mode == self.view_mode:
+            if mode in VIEW_MODES:
+                self._paint_view_buttons()
+            return
+        was_item_only = self.view_mode == "item"
+        self.view_mode = mode
+        self._apply_view_state(resize=True, was_item_only=was_item_only)
+        labels = {"build": "📖 빌드 화면", "item": "🎯 아이템 화면 · Ctrl+C 감정",
+                  "both": "▦ 빌드+아이템 화면"}
+        self._set_status(labels[mode])
+
     def toggle_guide(self) -> None:
-        self.set_guide_open(not self.guide_open, resize=True)
+        """예전 접기 버튼 호환 — 아이템만 ↔ 둘 다."""
+        self.set_view("both" if self.view_mode == "item" else "item")
 
-    def set_guide_open(self, open_: bool, *, resize: bool = False) -> None:
-        self.guide_open = bool(open_)
-        self._apply_guide_state(resize=resize)
-        self._set_status("빌드 가이드 펼침" if self.guide_open
-                         else "빌드 가이드 접음 · 아이템 감정만 표시")
-
-    def _apply_guide_state(self, *, resize: bool = False) -> None:
+    def _apply_view_state(self, *, resize: bool = False,
+                          was_item_only: bool = False) -> None:
         frames = self._guide_frames()
         if resize and not self.mini:
-            self._resize_for_guide(frames)
+            self._resize_for_view(frames, was_item_only=was_item_only)
+        show_guide = self.view_mode in ("build", "both")
         for frame in frames:
             try:
-                if self.guide_open:
+                if show_guide:
                     frame.grid()
                 else:
                     frame.grid_remove()
             except Exception:
                 pass
-        try:
-            self.full.rowconfigure(5, weight=2 if self.guide_open else 0)
-            if self.eval_on:
-                self.full.rowconfigure(6, weight=2 if self.guide_open else 1)
-        except Exception:
-            pass
-        btn = getattr(self, "guide_toggle_btn", None)
-        if btn is not None:
+        show_item = self.eval_on and self.view_mode in ("item", "both")
+        panel = getattr(self, "item_panel", None)
+        if panel is not None:
             try:
-                btn.configure(text="📖 빌드 접기" if self.guide_open else "📖 빌드 펼치기")
+                if show_item:
+                    panel.grid()
+                else:
+                    panel.grid_remove()
             except Exception:
                 pass
         try:
-            self.root.minsize(440, 520 if self.guide_open else 360)
+            self.full.rowconfigure(5, weight=2 if show_guide else 0)
+            self.full.rowconfigure(6, weight=3 if show_item else 0)
+        except Exception:
+            pass
+        self._paint_view_buttons()
+        try:
+            self.root.minsize(440, 360 if self.view_mode == "item" else 520)
         except Exception:
             pass
 
-    def _resize_for_guide(self, frames) -> None:
-        """접을 때 창 높이를 줄이고 펼칠 때 되돌린다."""
+    def _paint_view_buttons(self) -> None:
+        for key, btn in getattr(self, "view_buttons", {}).items():
+            try:
+                if key == self.view_mode:
+                    btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+                else:
+                    btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT)
+            except Exception:
+                pass
+
+    def _resize_for_view(self, frames, *, was_item_only: bool) -> None:
+        """아이템 화면으로 갈 때 창 높이를 줄이고, 돌아올 때 되돌린다."""
         try:
             geo = self.root.geometry()
             size, _, pos = geo.partition("+")
@@ -496,7 +538,7 @@ class DuelistHelperApp:
             width, height = int(width_s), int(height_s)
         except Exception:
             return
-        if not self.guide_open:
+        if self.view_mode == "item" and not was_item_only:
             guide_h = 0
             for frame in frames:
                 try:
@@ -508,15 +550,17 @@ class DuelistHelperApp:
                 self._guide_height = 0
                 return
             # 가이드 높이만큼 다 줄이지 않는다 — 남는 공간은 감정 패널이
-            # 차지해서, 접었을 때 감정 칸이 오히려 커진다.
+            # 차지해서, 아이템 화면에서 감정 칸이 오히려 커진다.
             shrink = int(guide_h * 0.6)
             new_height = max(360, height - shrink)
             self._guide_height = height - new_height
-        else:
+        elif was_item_only and self.view_mode != "item":
             if not self._guide_height:
                 return
             new_height = height + self._guide_height
             self._guide_height = 0
+        else:
+            return
         suffix = f"+{pos}" if pos else ""
         try:
             self.root.geometry(f"{width}x{new_height}{suffix}")
@@ -573,7 +617,7 @@ class DuelistHelperApp:
         else:
             self.mini_bar.pack_forget()
             self.full.pack(fill="both", expand=True)
-            self.root.minsize(440, 520 if self.guide_open else 360)
+            self.root.minsize(440, 360 if self.view_mode == "item" else 520)
             self.root.geometry(self._full_geometry or "500x900")
             self.mini = False
         self._update_mini_label()
@@ -616,33 +660,12 @@ class DuelistHelperApp:
         if self.eval_on:
             if sync_auto:
                 self.auto_clip_var.set(True)
-            self._show_item_panel()
         else:
             self.auto_clip_var.set(False)
-            self._hide_item_panel()
+        self._apply_view_state()
         self._paint_eval_buttons()
         if announce:
             self._set_status(self._eval_status_text())
-
-    def _show_item_panel(self) -> None:
-        panel = getattr(self, "item_panel", None)
-        if panel is None:
-            return
-        try:
-            self.full.rowconfigure(6, weight=2)
-            panel.grid()             # grid_remove 로 기억된 옵션으로 다시 붙는다
-        except Exception:
-            pass
-
-    def _hide_item_panel(self) -> None:
-        panel = getattr(self, "item_panel", None)
-        if panel is None:
-            return
-        try:
-            panel.grid_remove()
-            self.full.rowconfigure(6, weight=0)   # 숨은 행에 공간이 남지 않게
-        except Exception:
-            pass
 
     def _paint_eval_buttons(self) -> None:
         """ON=금색(강조) / OFF=흐린 색으로 글자와 색을 함께 바꿔 준다."""
@@ -877,6 +900,7 @@ class DuelistHelperApp:
             "auto_clip": bool(self.auto_clip_var.get()),
             "eval_on": bool(self.eval_on),
             "guide_open": bool(self.guide_open),
+            "view_mode": self.view_mode,
             "geometry": geometry,
         })
         self.root.destroy()
