@@ -21,7 +21,8 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 | 투명도 | 60% ~ 100% 슬라이더. 게임 화면을 가리지 않게 조절. |
 | ◻ 미니 모드 | 헤더 한 줄(약 520×52)로 접혀 보스전 중 화면을 가리지 않습니다. 직업 아이콘 + 빌드 + 액트 + 마지막 감정 등급 + `🔍 감별 ON/OFF` 만 남습니다. `▣ 펼치기`로 복귀. |
 | 직업 · 빌드 선택 | 직업을 바꾸면 그 직업의 빌드만 다시 그립니다(빌드 목록이 섞이지 않음). |
-| 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/창 크기를 `%APPDATA%\PoE2DuelistHelper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
+| 📖 빌드 접기/펼치기 | 투명도 줄 오른쪽 버튼. 직업·빌드·액트·가이드 패널을 접어 **아이템 감정만** 남기고 창 높이도 줄입니다. 빌드를 정한 뒤 감정만 계속 쓸 때 편합니다. 접은 상태는 설정에 저장됩니다. |
+| 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/빌드 접기/창 크기를 `%APPDATA%\PoE2DuelistHelper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
 
 ### 빌드 11종 × 액트 4구간
 
@@ -152,7 +153,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**152개 테스트 100% 통과** 기준입니다.
+**157개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -161,6 +162,7 @@ python -m unittest discover -s tests -v
 | `tests/test_data.py` | **11빌드 × 4액트** 데이터 완전성, 직업 소속, 한글/영문 병기, 출처 |
 | `tests/test_present.py` | 화면 텍스트 조립, 직업별 문구·직업 필터 |
 | `tests/test_action_and_passive.py` | **먹어/보관/버려 판정**, 인식 못한 옵션 표시, 패시브 찍는 순서 |
+| `tests/test_ui_guide_toggle.py` | **빌드 가이드 접기/펼치기** — 감정 패널 유지, 상태 저장 |
 | `tests/test_sorceress.py` | **소서리스 4빌드** 냉기/화염/번개 지팡이·진 소환수 셉터 감정, 가이드 문구 |
 | `tests/test_ui_source.py` | UI 문법/표준 라이브러리만 사용/필수 기능(직업 선택·감별 토글·F9) 존재 |
 | `tests/test_ui_smoke.py` | 가짜 tkinter 로 앱 생성·**직업 전환·빌드 필터**·미니 모드·자동 감지·설정 저장 검증 |
@@ -216,7 +218,7 @@ poe2-duelist-helper/
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 152개
+├─ tests/                  # unittest 157개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md

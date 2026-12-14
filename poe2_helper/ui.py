@@ -5,7 +5,7 @@
 ----
 * 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / 항상 위 / 미니 모드 / 투명도
 * 직업 선택(⚔️ 듀얼리스트 / 🔮 위치 / ✨ 소서리스) → 그 직업의 빌드 선택 → 액트 탭(4구간)
-  → 스킬·정신력·콤보·패시브·승천·장비 패널
+  → 스킬·정신력·콤보·패시브·승천·장비 패널 (빌드 가이드는 접어 아이템 감정만 남길 수 있음)
 * 하단: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
   — 감별 OFF 면 이 패널을 접어 빌드 가이드만 남긴다.
 * Windows 에서는 전역 F9 단축키(poe2_helper/hotkey.py, 표준 라이브러리 ctypes)로
@@ -122,6 +122,9 @@ class DuelistHelperApp:
         self.last_item_text = ""
         # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
         self.eval_on = bool(self.settings.get("eval_on", True))
+        # 빌드 가이드 접기 — 빌드는 한 번 정하면 그대로라, 감정 패널만 남길 수 있게 한다.
+        self.guide_open = bool(self.settings.get("guide_open", True))
+        self._guide_height = 0
         self.hotkey: Optional[hotkeys.GlobalHotkey] = None
 
         self.family = _pick_font(root)
@@ -132,6 +135,7 @@ class DuelistHelperApp:
         self._apply_opacity()
         # 저장된 상태 반영: 시작할 때는 사용자가 꺼 둔 자동 감지 값을 덮어쓰지 않는다.
         self._apply_eval_state(announce=False, sync_auto=False)
+        self._apply_guide_state()
         self._setup_hotkey()
         self.refresh_stage()
         self._render_item_hint()
@@ -236,11 +240,16 @@ class DuelistHelperApp:
                                      font=(self.family, 8))
         self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
 
+        self.guide_toggle_btn = self._button(
+            row, "📖 빌드 접기", self.toggle_guide, font_size=8)
+        self.guide_toggle_btn.grid(row=0, column=4, sticky="e", padx=(6, 0))
+
     def _make_class_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 직업 ", bg=BG_PANEL, fg=GOLD,
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
         box.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        self.class_box = box
         for c in range(len(data.CLASSES)):
             box.columnconfigure(c, weight=1)
 
@@ -308,6 +317,7 @@ class DuelistHelperApp:
     def _make_stage_tabs(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG)
         wrap.grid(row=4, column=0, sticky="ew", padx=10, pady=(2, 4))
+        self.stage_wrap = wrap
         for c in range(4):
             wrap.columnconfigure(c, weight=1)
 
@@ -378,6 +388,7 @@ class DuelistHelperApp:
     def _make_content(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
         wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        self.content_wrap = wrap
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
         frame, text = self._make_text(wrap, height=18)
@@ -429,6 +440,86 @@ class DuelistHelperApp:
                        font=(self.family, 8), anchor="w")
         bar.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
 
+    # ------------------------------------------------------------------ 빌드 가이드 접기
+    def _guide_frames(self):
+        frames = []
+        for name in ("class_box", "build_box", "stage_wrap", "content_wrap"):
+            frame = getattr(self, name, None)
+            if frame is not None:
+                frames.append(frame)
+        return frames
+
+    def toggle_guide(self) -> None:
+        self.set_guide_open(not self.guide_open, resize=True)
+
+    def set_guide_open(self, open_: bool, *, resize: bool = False) -> None:
+        self.guide_open = bool(open_)
+        self._apply_guide_state(resize=resize)
+        self._set_status("빌드 가이드 펼침" if self.guide_open
+                         else "빌드 가이드 접음 · 아이템 감정만 표시")
+
+    def _apply_guide_state(self, *, resize: bool = False) -> None:
+        frames = self._guide_frames()
+        if resize and not self.mini:
+            self._resize_for_guide(frames)
+        for frame in frames:
+            try:
+                if self.guide_open:
+                    frame.grid()
+                else:
+                    frame.grid_remove()
+            except Exception:
+                pass
+        try:
+            self.full.rowconfigure(5, weight=3 if self.guide_open else 0)
+            if self.eval_on:
+                self.full.rowconfigure(6, weight=2 if self.guide_open else 1)
+        except Exception:
+            pass
+        btn = getattr(self, "guide_toggle_btn", None)
+        if btn is not None:
+            try:
+                btn.configure(text="📖 빌드 접기" if self.guide_open else "📖 빌드 펼치기")
+            except Exception:
+                pass
+        try:
+            self.root.minsize(440, 520 if self.guide_open else 360)
+        except Exception:
+            pass
+
+    def _resize_for_guide(self, frames) -> None:
+        """접을 때 창 높이를 줄이고 펼칠 때 되돌린다."""
+        try:
+            geo = self.root.geometry()
+            size, _, pos = geo.partition("+")
+            width_s, _, height_s = size.partition("x")
+            width, height = int(width_s), int(height_s)
+        except Exception:
+            return
+        if not self.guide_open:
+            guide_h = 0
+            for frame in frames:
+                try:
+                    guide_h += int(frame.winfo_height())
+                except Exception:
+                    pass
+            # 비정상 값(테스트 스텁 등)이면 창을 건드리지 않는다.
+            if guide_h <= 0 or guide_h >= height - 300:
+                self._guide_height = 0
+                return
+            self._guide_height = guide_h
+            new_height = max(360, height - guide_h)
+        else:
+            if not self._guide_height:
+                return
+            new_height = height + self._guide_height
+            self._guide_height = 0
+        suffix = f"+{pos}" if pos else ""
+        try:
+            self.root.geometry(f"{width}x{new_height}{suffix}")
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------ 미니 모드
     def _build_mini_ui(self) -> None:
         self.mini_bar = tk.Frame(self.root, bg=BG_PANEL, highlightthickness=1,
@@ -479,7 +570,7 @@ class DuelistHelperApp:
         else:
             self.mini_bar.pack_forget()
             self.full.pack(fill="both", expand=True)
-            self.root.minsize(440, 520)
+            self.root.minsize(440, 520 if self.guide_open else 360)
             self.root.geometry(self._full_geometry or "500x900")
             self.mini = False
         self._update_mini_label()
@@ -782,6 +873,7 @@ class DuelistHelperApp:
             "opacity": int(self.opacity_var.get()),
             "auto_clip": bool(self.auto_clip_var.get()),
             "eval_on": bool(self.eval_on),
+            "guide_open": bool(self.guide_open),
             "geometry": geometry,
         })
         self.root.destroy()
