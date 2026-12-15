@@ -94,20 +94,39 @@ def _bfs(adj, start, goal):
 
 
 def route(build_id: str):
-    """시작점부터 목표 노드를 순서대로 잇는 최단 경로.
+    """시작점부터 목표 노드를 순서대로 찍는 길.
 
-    반환: (경로 노드 id 목록, [(목표명, 노드id, 누적 포인트)])
+    이미 찍은 길 전체에서 갈라지는 최단 분기를 붙이므로, 되돌아가는
+    구간을 새 포인트로 세지 않는다.
+    반환: (찍을 노드 집합, 간선 목록, [(목표명, 노드id, 누적 포인트)])
     """
+    from collections import deque
     start = CLASS_START[data.build_class(build_id)]
     adj = _adjacency()
-    full = [start]
+    nodes = load_tree()["nodes"]
+    taken = {start}
+    edges = []
     marks = []
-    cur = start
     for name, nid, _stage in target_nodes(build_id):
-        path = _bfs(adj, cur, nid)
-        if not path:
+        prev = {s: None for s in taken}
+        queue = deque(taken)
+        while queue:
+            cur = queue.popleft()
+            if cur == nid:
+                break
+            for nxt in adj.get(cur, ()):
+                if nxt not in prev and not nodes[nxt][5]:
+                    prev[nxt] = cur
+                    queue.append(nxt)
+        if nid not in prev:
             continue
-        full.extend(path[1:])
+        path = []
         cur = nid
-        marks.append((name, nid, len(full) - 1))
-    return full, marks
+        while cur is not None:
+            path.append(cur)
+            cur = prev[cur]
+        path = path[::-1]
+        edges.extend(zip(path, path[1:]))
+        taken.update(path)
+        marks.append((name, nid, len(taken) - 1))
+    return taken, edges, marks

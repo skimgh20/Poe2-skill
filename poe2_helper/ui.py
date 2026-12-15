@@ -503,7 +503,7 @@ class DuelistHelperApp:
         done = self._tree_done()
         self.tree_list.delete(0, "end")
         try:
-            _route, marks = tree_mod.route(self.build_id)
+            _taken, _edges, marks = tree_mod.route(self.build_id)
             points = {name: pts for name, _nid, pts in marks}
         except Exception:
             points = {}
@@ -611,18 +611,18 @@ class DuelistHelperApp:
                     x2, y2 = px(o[0], o[1])
                     canvas.create_line(x1, y1, x2, y2, fill="#2A2F3A")
         try:
-            route, _marks = tree_mod.route(self.build_id)
+            route_set, route_edges, _marks = tree_mod.route(self.build_id)
         except Exception:
-            route = []
-        route_set = set(route)
-        for a, b in zip(route, route[1:]):
+            route_set, route_edges = set(), []
+        for a, b in route_edges:
             na, nb = nodes.get(a), nodes.get(b)
             if na and nb:
                 x1, y1 = px(na[0], na[1])
                 x2, y2 = px(nb[0], nb[1])
                 canvas.create_line(x1, y1, x2, y2, fill="#4FC3F7", width=2)
-        if route and route[0] in nodes:
-            sx, sy = px(nodes[route[0]][0], nodes[route[0]][1])
+        start_id = tree_mod.CLASS_START.get(data.build_class(self.build_id))
+        if start_id in nodes:
+            sx, sy = px(nodes[start_id][0], nodes[start_id][1])
             canvas.create_text(sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
                                font=(self.family, 10, "bold"))
         order = {nid: i for i, (_n, nid, _s) in enumerate(self._tree_targets(), 1)}
