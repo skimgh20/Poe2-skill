@@ -503,10 +503,16 @@ class DuelistHelperApp:
         done = self._tree_done()
         self.tree_list.delete(0, "end")
         try:
-            _taken, _edges, marks = tree_mod.route(self.build_id)
+            _taken, _edges, marks = tree_mod.route(self.build_id, self.stage_key)
             points = {name: pts for name, _nid, pts in marks}
         except Exception:
             points = {}
+        if self.build_id in tree_mod.EXACT_TREES:
+            for i, (name, _nid, pts) in enumerate(marks, 1):
+                mark = "✅" if name in done else "⬜"
+                self.tree_list.insert(
+                    "end", f"{mark} {i}. {name} · 시작점에서 {pts}칸")
+            return
         for i, (name, _nid, stage) in enumerate(self._tree_targets(), 1):
             mark = "✅" if name in done else "⬜"
             pts = f" · 누적 {points[name]}포인트" if name in points else ""
@@ -595,6 +601,12 @@ class DuelistHelperApp:
             return (width / 2 + (x - cx) * scale, height / 2 + (y - cy) * scale)
 
         targets = {nid: name for name, nid, _s in self._tree_targets()}
+        if self.build_id in tree_mod.EXACT_TREES:
+            try:
+                _t, _e, exact_marks = tree_mod.route(self.build_id, self.stage_key)
+                targets = {nid: name for name, nid, _p in exact_marks}
+            except Exception:
+                pass
         done = self._tree_done()
         canvas.delete("all")
         # 보이는 영역의 연결선만 그린다
@@ -611,7 +623,7 @@ class DuelistHelperApp:
                     x2, y2 = px(o[0], o[1])
                     canvas.create_line(x1, y1, x2, y2, fill="#2A2F3A")
         try:
-            route_set, route_edges, _marks = tree_mod.route(self.build_id)
+            route_set, route_edges, _marks = tree_mod.route(self.build_id, self.stage_key)
         except Exception:
             route_set, route_edges = set(), []
         for a, b in route_edges:
@@ -625,7 +637,7 @@ class DuelistHelperApp:
             sx, sy = px(nodes[start_id][0], nodes[start_id][1])
             canvas.create_text(sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
                                font=(self.family, 10, "bold"))
-        order = {nid: i for i, (_n, nid, _s) in enumerate(self._tree_targets(), 1)}
+        order = {nid: i for i, nid in enumerate(targets, 1)}
         for nid, node in nodes.items():
             x, y = node[0], node[1]
             if abs(x - cx) > vx or abs(y - cy) > vy:
@@ -1050,6 +1062,7 @@ class DuelistHelperApp:
             return
         self.stage_key = key
         self.refresh_stage()
+        self._refresh_tree_list()
         self._set_status(f"{data.stage_label(key)} ({data.stage_range(key)}) 표시 중")
 
     def on_class_change(self) -> None:
