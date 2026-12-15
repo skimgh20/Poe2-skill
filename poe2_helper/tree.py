@@ -77,6 +77,12 @@ def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
     all_ids = [nid for nid, n in nodes.items() if n[5] == asc]
     exact = EXACT_TREES.get(build_id, {}).get(stage_key) or []
     taken = {n for n in exact if n in nodes and nodes[n][5] == asc}
+    if build_id == "arctic_cyclone" and stage_key != "act1":
+        # 원본 트리가 없는 빌드: 전직 설명 기준 노드
+        want = {"Manifold Master", "Weapon Mastery: Determination",
+                "Formative Years", "Traditions of Combat",
+                "Defensive Styles", "Passive Points"}
+        taken = {n for n in all_ids if nodes[n][2] in want}
     # 게임처럼 시작점부터 찍은 노드까지 길이 이어지게 중간 노드를 채운다
     adj = {n: set() for n in all_ids}
     for n in all_ids:

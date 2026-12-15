@@ -671,7 +671,7 @@ class DuelistHelperApp:
             asc_ids, asc_taken = [], set()
         if asc_ids:
             cxp, cyp = px(0, 0)
-            radius = max(60, 2600 * scale)
+            radius = 1450 * scale
             xs = [nodes[n][0] for n in asc_ids]
             ys = [nodes[n][1] for n in asc_ids]
             span = max(max(xs) - min(xs), max(ys) - min(ys), 1)
