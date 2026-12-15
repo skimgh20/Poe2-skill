@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 """패시브 트리 데이터 로딩과 빌드 목표 노드 추출.
 
-tree_data.json 은 GGG 공식 poe2-skilltree-export 의 data.json 을
+tree_data.py 는 GGG 공식 poe2-skilltree-export 의 data.json 을
 좌표·이름·연결만 남기고 줄인 것이다.
 """
 from __future__ import annotations
 
+import base64
 import json
-import os
 import re
-import sys
+import zlib
 from typing import Dict, List, Tuple
 
 from . import data
@@ -17,18 +17,12 @@ from . import data
 _cache = None
 
 
-def _data_path() -> str:
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return os.path.join(base, "poe2_helper", "tree_data.json")
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "tree_data.json")
-
-
 def load_tree() -> dict:
     global _cache
     if _cache is None:
-        with open(_data_path(), "r", encoding="utf-8") as fh:
-            _cache = json.load(fh)
+        from . import tree_data
+        raw = zlib.decompress(base64.b85decode(tree_data.DATA))
+        _cache = json.loads(raw.decode("utf-8"))
     return _cache
 
 
