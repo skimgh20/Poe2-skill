@@ -60,6 +60,25 @@ def target_nodes(build_id: str) -> List[Tuple[str, str, str]]:
 
 CLASS_START = {"duelist": "50986", "witch": "54447", "sorceress": "54447"}
 
+BUILD_ASCENDANCY = {
+    "arctic_cyclone": "Duelist1", "bleed_cyclone": "Duelist1",
+    "knight_squire": "Duelist2", "charged_slash": "Duelist1",
+    "minion_infernalist": "Witch1", "ed_contagion_lich": "Witch3",
+    "exsang_bloodmage": "Witch2", "ice_nova_chronomancer": "Sorceress2",
+    "ember_firestorm_stormweaver": "Sorceress1",
+    "spark_comet_stormweaver": "Sorceress1", "djinn_varashta": "Sorceress3",
+}
+
+
+def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
+    """전직 트리 노드와 찍은 노드. 반환: (전체 id 목록, 찍은 id 집합)"""
+    asc = BUILD_ASCENDANCY.get(build_id)
+    nodes = load_tree()["nodes"]
+    all_ids = [nid for nid, n in nodes.items() if n[5] == asc]
+    exact = EXACT_TREES.get(build_id, {}).get(stage_key) or []
+    taken = {n for n in exact if n in nodes and nodes[n][5] == asc}
+    return all_ids, taken
+
 
 def _adjacency():
     nodes = load_tree()["nodes"]

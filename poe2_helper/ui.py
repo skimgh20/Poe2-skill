@@ -663,6 +663,46 @@ class DuelistHelperApp:
                 canvas.create_oval(x1 - 1.5, y1 - 1.5, x1 + 1.5, y1 + 1.5,
                                    fill="#454B58", outline="")
 
+        # 전직 트리 — 게임처럼 가운데 동그라미 안에 따로 그린다
+        try:
+            asc_ids, asc_taken = tree_mod.ascendancy_nodes(
+                self.build_id, self.stage_key)
+        except Exception:
+            asc_ids, asc_taken = [], set()
+        if asc_ids:
+            cxp, cyp, radius = width / 2, height / 2, min(width, height) * 0.24
+            xs = [nodes[n][0] for n in asc_ids]
+            ys = [nodes[n][1] for n in asc_ids]
+            span = max(max(xs) - min(xs), max(ys) - min(ys), 1)
+            def apx(nid):
+                n = nodes[nid]
+                return (cxp + (n[0] - (min(xs) + max(xs)) / 2) / span * radius * 1.7,
+                        cyp + (n[1] - (min(ys) + max(ys)) / 2) / span * radius * 1.7)
+            canvas.create_oval(cxp - radius, cyp - radius, cxp + radius,
+                               cyp + radius, fill=BG_DEEP, outline=GOLD, width=2)
+            asc_set = set(asc_ids)
+            for nid in asc_ids:
+                x1, y1 = apx(nid)
+                for other in nodes[nid][4]:
+                    if other in asc_set:
+                        x2, y2 = apx(other)
+                        both = nid in asc_taken and other in asc_taken
+                        canvas.create_line(x1, y1, x2, y2,
+                                           fill=GOLD if both else "#2A2F3A",
+                                           width=2 if both else 1)
+            for nid in asc_ids:
+                x1, y1 = apx(nid)
+                taken = nid in asc_taken
+                r = 5 if nodes[nid][3] else 3
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                                   fill=GOLD if taken else "#454B58", outline="")
+                if taken and nodes[nid][3] and nodes[nid][2]:
+                    canvas.create_text(x1, y1 - 11, text=nodes[nid][2],
+                                       fill=GOLD_LIGHT,
+                                       font=(self.family, 8, "bold"))
+            canvas.create_text(cxp, cyp - radius - 10, text="전직",
+                               fill=GOLD, font=(self.family, 10, "bold"))
+
     # ------------------------------------------------------------------ 캠페인 체크리스트
     def _make_campaign_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1,
