@@ -20,7 +20,7 @@ MAIN_PATH = os.path.join(ROOT, "main.py")
 
 STDLIB_OK = {
     "tkinter", "json", "os", "sys", "ctypes", "typing", "dataclasses", "re", "textwrap",
-    "__future__",
+    "__future__", "threading", "webbrowser",
 }
 
 

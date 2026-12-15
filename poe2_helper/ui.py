@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import webbrowser
 import tkinter as tk
 from tkinter import font as tkfont
 from typing import List, Optional, Tuple
 
-from . import data
+from . import campaign, data, trade, tree as tree_mod
 from . import evaluate as evaluator
 from . import hotkey as hotkeys
 from . import items, present, samples
@@ -50,7 +52,8 @@ HOTKEY_POLL_MS = 100      # 전역 F9 감지 큐를 확인하는 주기
 EVAL_ON_TEXT = "🔍 감별 ON (F9)"
 EVAL_OFF_TEXT = "🔍 감별 OFF (F9)"
 # 메뉴 탭 — 빌드만 / 아이템만 / 둘 다
-VIEW_TABS = (("build", "📖 빌드"), ("item", "🎯 아이템"), ("both", "▦ 둘 다"))
+VIEW_TABS = (("build", "📖 빌드"), ("item", "🎯 아이템"), ("tree", "🌳 패시브"),
+             ("campaign", "✅ 캠페인"), ("both", "▦ 둘 다"))
 VIEW_MODES = tuple(key for key, _label in VIEW_TABS)
 
 
@@ -144,6 +147,7 @@ class DuelistHelperApp:
         self._apply_view_state()
         self._setup_hotkey()
         self.refresh_stage()
+        self._refresh_tree_list()
         self._render_item_hint()
         self._poll_clipboard()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -179,6 +183,8 @@ class DuelistHelperApp:
         self._make_build_selector(self.full)
         self._make_stage_tabs(self.full)
         self._make_content(self.full)
+        self._make_tree_panel(self.full)
+        self._make_campaign_panel(self.full)
         self._make_item_panel(self.full)
         self._make_status(self.full)
 
@@ -432,12 +438,14 @@ class DuelistHelperApp:
         )
         auto.grid(row=0, column=1, sticky="w", padx=8)
 
+        price = self._button(head, "💰 시세", self.on_price_check, font_size=8)
+        price.grid(row=0, column=2, padx=2)
         paste = self._button(head, "붙여넣기", self.on_paste, font_size=8)
-        paste.grid(row=0, column=2, padx=2)
+        paste.grid(row=0, column=3, padx=2)
         sample = self._button(head, "예시", self.on_sample, font_size=8)
-        sample.grid(row=0, column=3, padx=2)
+        sample.grid(row=0, column=4, padx=2)
         clear = self._button(head, "지우기", self.on_clear, font_size=8)
-        clear.grid(row=0, column=4, padx=2)
+        clear.grid(row=0, column=5, padx=2)
 
         box = tk.Frame(wrap, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
         box.grid(row=1, column=0, sticky="nsew", pady=(0, 2))
@@ -447,6 +455,226 @@ class DuelistHelperApp:
         frame.grid(row=0, column=0, sticky="nsew")
         self.item_text = text
         text.configure(state="disabled")
+
+    # ------------------------------------------------------------------ 패시브 길잡이
+    def _make_tree_panel(self, parent) -> None:
+        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1,
+                        highlightbackground="#262B36")
+        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.rowconfigure(1, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        self.tree_panel = wrap
+        head = tk.Frame(wrap, bg=BG_PANEL)
+        head.grid(row=0, column=0, sticky="ew", padx=8, pady=6)
+        tk.Label(head, text="🌳 패시브 길잡이 — 금색이 목표 노드, 드래그 이동 · 휠 확대",
+                 bg=BG_PANEL, fg=GOLD, font=(self.family, 10, "bold")).pack(side="left")
+        self._button(head, "전체 보기", self._tree_fit, font_size=8).pack(side="right", padx=2)
+        self._button(head, "목표로 이동", self._tree_focus_next, font_size=8).pack(side="right", padx=2)
+        self.tree_canvas = tk.Canvas(wrap, bg=BG_DEEP, highlightthickness=0)
+        self.tree_canvas.grid(row=1, column=0, sticky="nsew")
+        self._tree_scale = None
+        self._tree_cx = self._tree_cy = 0.0
+        self._tree_drag = None
+        self.tree_canvas.bind("<ButtonPress-1>",
+                              lambda e: setattr(self, "_tree_drag", (e.x, e.y)))
+        self.tree_canvas.bind("<B1-Motion>", self._tree_drag_move)
+        self.tree_canvas.bind("<MouseWheel>", self._tree_wheel)
+        self.tree_canvas.bind("<Configure>", lambda e: self._draw_tree())
+        self.tree_list = tk.Listbox(wrap, height=6, bg=BG_ALT, fg=TEXT,
+                                    font=(self.family, 9), relief="flat",
+                                    highlightthickness=0, selectbackground=GOLD,
+                                    selectforeground=BG)
+        self.tree_list.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 8))
+        self.tree_list.bind("<<ListboxSelect>>", self._tree_list_select)
+        self.tree_list.bind("<Double-Button-1>", self._tree_toggle_done)
+
+    def _tree_targets(self):
+        try:
+            return tree_mod.target_nodes(self.build_id)
+        except Exception:
+            return []
+
+    def _tree_done(self):
+        return set(self.settings.get("tree_done", {}).get(self.build_id, []))
+
+    def _refresh_tree_list(self) -> None:
+        if not hasattr(self, "tree_list"):
+            return
+        done = self._tree_done()
+        self.tree_list.delete(0, "end")
+        for name, _nid, stage in self._tree_targets():
+            mark = "✅" if name in done else "⬜"
+            self.tree_list.insert("end", f"{mark} {name}  ({data.stage_label(stage)})")
+
+    def _tree_fit(self) -> None:
+        self._tree_scale = None
+        self._draw_tree()
+
+    def _tree_focus_next(self) -> None:
+        done = self._tree_done()
+        for name, nid, _stage in self._tree_targets():
+            if name not in done:
+                self._tree_center_on(nid)
+                return
+        self._set_status("목표 노드를 전부 찍었어 🎉")
+
+    def _tree_center_on(self, nid) -> None:
+        node = tree_mod.load_tree()["nodes"].get(nid)
+        if not node:
+            return
+        if self._tree_scale is None:
+            self._tree_scale = 0.04
+        self._tree_cx, self._tree_cy = node[0], node[1]
+        self._draw_tree()
+
+    def _tree_list_select(self, _event=None) -> None:
+        sel = self.tree_list.curselection()
+        targets = self._tree_targets()
+        if sel and sel[0] < len(targets):
+            self._tree_center_on(targets[sel[0]][1])
+
+    def _tree_toggle_done(self, _event=None) -> None:
+        sel = self.tree_list.curselection()
+        targets = self._tree_targets()
+        if not sel or sel[0] >= len(targets):
+            return
+        name = targets[sel[0]][0]
+        done_map = dict(self.settings.get("tree_done", {}))
+        done = set(done_map.get(self.build_id, []))
+        done.symmetric_difference_update({name})
+        done_map[self.build_id] = sorted(done)
+        self.settings["tree_done"] = done_map
+        _save_settings(self.settings)
+        self._refresh_tree_list()
+        self._draw_tree()
+
+    def _tree_drag_move(self, event) -> None:
+        if not self._tree_drag or not self._tree_scale:
+            return
+        dx = (event.x - self._tree_drag[0]) / self._tree_scale
+        dy = (event.y - self._tree_drag[1]) / self._tree_scale
+        self._tree_cx -= dx
+        self._tree_cy -= dy
+        self._tree_drag = (event.x, event.y)
+        self._draw_tree()
+
+    def _tree_wheel(self, event) -> None:
+        if self._tree_scale is None:
+            self._draw_tree()
+            return
+        factor = 1.2 if event.delta > 0 else 1 / 1.2
+        self._tree_scale = max(0.004, min(0.3, self._tree_scale * factor))
+        self._draw_tree()
+
+    def _draw_tree(self) -> None:
+        canvas = getattr(self, "tree_canvas", None)
+        if canvas is None or self.view_mode != "tree":
+            return
+        try:
+            width = max(canvas.winfo_width(), 200)
+            height = max(canvas.winfo_height(), 200)
+            tree = tree_mod.load_tree()
+        except Exception:
+            return
+        nodes = tree["nodes"]
+        if self._tree_scale is None:
+            min_x, min_y, max_x, max_y = tree["bounds"]
+            self._tree_scale = min(width / (max_x - min_x), height / (max_y - min_y)) * 0.98
+            self._tree_cx = (min_x + max_x) / 2
+            self._tree_cy = (min_y + max_y) / 2
+        scale, cx, cy = self._tree_scale, self._tree_cx, self._tree_cy
+
+        def px(x, y):
+            return (width / 2 + (x - cx) * scale, height / 2 + (y - cy) * scale)
+
+        targets = {nid: name for name, nid, _s in self._tree_targets()}
+        done = self._tree_done()
+        canvas.delete("all")
+        # 보이는 영역의 연결선만 그린다
+        vx = width / 2 / scale + 400
+        vy = height / 2 / scale + 400
+        for nid, node in nodes.items():
+            x, y = node[0], node[1]
+            if abs(x - cx) > vx or abs(y - cy) > vy:
+                continue
+            x1, y1 = px(x, y)
+            for other in node[4]:
+                o = nodes.get(other)
+                if o:
+                    x2, y2 = px(o[0], o[1])
+                    canvas.create_line(x1, y1, x2, y2, fill="#2A2F3A")
+        for nid, node in nodes.items():
+            x, y = node[0], node[1]
+            if abs(x - cx) > vx or abs(y - cy) > vy:
+                continue
+            x1, y1 = px(x, y)
+            if nid in targets:
+                is_done = targets[nid] in done
+                r = 7
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                                   fill=GREEN if is_done else GOLD, outline="")
+                canvas.create_text(x1, y1 - 14, text=targets[nid],
+                                   fill=GREEN if is_done else GOLD_LIGHT,
+                                   font=(self.family, 9, "bold"))
+            elif node[3]:
+                r = 3 if node[3] == 1 else 5
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                                   fill="#6B7280", outline="")
+            elif scale > 0.02:
+                canvas.create_oval(x1 - 1.5, y1 - 1.5, x1 + 1.5, y1 + 1.5,
+                                   fill="#454B58", outline="")
+
+    # ------------------------------------------------------------------ 캠페인 체크리스트
+    def _make_campaign_panel(self, parent) -> None:
+        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1,
+                        highlightbackground="#262B36")
+        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.rowconfigure(1, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        self.campaign_panel = wrap
+        self.campaign_title = tk.Label(wrap, text="", bg=BG_PANEL, fg=GOLD,
+                                       font=(self.family, 10, "bold"), anchor="w")
+        self.campaign_title.grid(row=0, column=0, sticky="ew", padx=10, pady=6)
+        canvas = tk.Canvas(wrap, bg=BG_PANEL, highlightthickness=0)
+        canvas.grid(row=1, column=0, sticky="nsew")
+        scroll = tk.Scrollbar(wrap, orient="vertical", command=canvas.yview)
+        scroll.grid(row=1, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=scroll.set)
+        inner = tk.Frame(canvas, bg=BG_PANEL)
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>",
+                   lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<MouseWheel>",
+                    lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        self.campaign_vars = {}
+        done = set(self.settings.get("campaign_done", []))
+        last_act = None
+        for i, (act, where, reward, desc) in enumerate(campaign.REWARDS):
+            if act != last_act:
+                tk.Label(inner, text=f"액트 {act}", bg=BG_PANEL, fg=GOLD_LIGHT,
+                         font=(self.family, 10, "bold"), anchor="w").pack(
+                             fill="x", padx=10, pady=(8, 2))
+                last_act = act
+            key = campaign.reward_key(i)
+            var = tk.BooleanVar(value=key in done)
+            self.campaign_vars[key] = var
+            tk.Checkbutton(
+                inner, text=f"{where} — {reward} ({desc})", variable=var,
+                command=self._campaign_changed, bg=BG_PANEL, fg=TEXT,
+                activebackground=BG_PANEL, activeforeground=GOLD,
+                selectcolor=BG_ALT, font=(self.family, 9), bd=0,
+                highlightthickness=0, anchor="w", justify="left",
+                wraplength=430, cursor="hand2").pack(fill="x", padx=14, pady=1)
+        self._campaign_changed(save=False)
+
+    def _campaign_changed(self, save: bool = True) -> None:
+        done = [k for k, v in self.campaign_vars.items() if v.get()]
+        if save:
+            self.settings["campaign_done"] = done
+            _save_settings(self.settings)
+        total = len(campaign.REWARDS)
+        self.campaign_title.configure(
+            text=f"✅ 캠페인 영구 보상 {len(done)}/{total} 챙김 — 놓쳐도 웨이포인트로 돌아가면 돼")
 
     def _make_status(self, parent) -> None:
         self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
@@ -477,6 +705,7 @@ class DuelistHelperApp:
         self.view_mode = mode
         self._apply_view_state(resize=True, was_item_only=was_item_only)
         labels = {"build": "📖 빌드 화면", "item": "🎯 아이템 화면 · Ctrl+C 감정",
+                  "tree": "🌳 패시브 길잡이", "campaign": "✅ 캠페인 영구 보상",
                   "both": "▦ 빌드+아이템 화면"}
         self._set_status(labels[mode])
 
@@ -498,6 +727,18 @@ class DuelistHelperApp:
                     frame.grid_remove()
             except Exception:
                 pass
+        for name, mode in (("tree_panel", "tree"), ("campaign_panel", "campaign")):
+            panel = getattr(self, name, None)
+            if panel is not None:
+                try:
+                    if self.view_mode == mode:
+                        panel.grid()
+                    else:
+                        panel.grid_remove()
+                except Exception:
+                    pass
+        if self.view_mode == "tree":
+            self._draw_tree()
         show_item = self.eval_on and self.view_mode in ("item", "both")
         panel = getattr(self, "item_panel", None)
         if panel is not None:
@@ -509,7 +750,7 @@ class DuelistHelperApp:
             except Exception:
                 pass
         try:
-            self.full.rowconfigure(5, weight=2 if show_guide else 0)
+            self.full.rowconfigure(5, weight=2 if show_guide or self.view_mode in ("tree", "campaign") else 0)
             self.full.rowconfigure(6, weight=3 if show_item else 0)
         except Exception:
             pass
@@ -795,6 +1036,7 @@ class DuelistHelperApp:
         self.build_var.set(self.build_id)
         self._render_build_options()
         self.refresh_stage()
+        self._refresh_tree_list()
         if self.last_item_text:
             self.evaluate_text(self.last_item_text, auto=False)
         self._set_status(f"직업 변경 → {data.class_label(class_id)} · {data.get_build(self.build_id)['short']}")
@@ -856,6 +1098,27 @@ class DuelistHelperApp:
         ilvl = item.item_level if item.item_level else "-"
         self._set_status(f"{mode} 감정 · {ev.action} · {item.slot_label} · "
                          f"{item.rarity_label} · ilvl {ilvl} · {ev.verdict}")
+
+    def on_price_check(self) -> None:
+        if not self.last_eval:
+            self._set_status("먼저 아이템을 Ctrl+C 로 감정해줘")
+            return
+        item = self.last_eval.item
+        self._set_status("💰 거래소 시세 조회 중…")
+
+        def work():
+            lines, link = trade.price_check(item)
+            self.root.after(0, lambda: self._show_price(lines, link))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_price(self, lines, link) -> None:
+        if self.last_eval:
+            rendered = present.evaluation_lines(self.last_eval)
+            rendered += [("gap", "")] + [("body", line) for line in lines]
+            self._render(self.item_text, rendered)
+        self._trade_link = link
+        self._set_status("💰 시세 조회 완료")
 
     # ------------------------------------------------------------------ 클립보드 폴링
     def _poll_clipboard(self) -> None:

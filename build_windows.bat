@@ -19,7 +19,7 @@ python -m pip install --upgrade pip pyinstaller || goto :error
 
 echo.
 echo [3/3] EXE 빌드
-python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Duelist-Helper main.py || goto :error
+python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Duelist-Helper --add-data "poe2_helper\tree_data.json;poe2_helper" main.py || goto :error
 
 echo.
 echo 완료: dist\PoE2-Duelist-Helper.exe

@@ -284,6 +284,26 @@ class Text(_Widget):
             self._state = kw["state"]
 
 
+class Canvas(_Widget):
+    def create_line(self, *a, **k): return 1
+    def create_oval(self, *a, **k): return 1
+    def create_text(self, *a, **k): return 1
+    def create_window(self, *a, **k): return 1
+    def delete(self, *a): pass
+    def bbox(self, *a): return (0, 0, 100, 100)
+    def yview(self, *a): return (0.0, 1.0)
+    def yview_scroll(self, *a): pass
+
+
+class Listbox(_Widget):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self.items = []
+    def insert(self, index, *items): self.items.extend(items)
+    def delete(self, *a): self.items = []
+    def curselection(self): return ()
+
+
 class font:
     @staticmethod
     def families(root=None):
@@ -298,7 +318,7 @@ def build_module():
     """가짜 tkinter 모듈을 만들어 돌려준다."""
     mod = types.ModuleType("tkinter")
     for obj in (Tk, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
-                Scale, Scrollbar, Text, StringVar, IntVar, BooleanVar, TclError):
+                Scale, Scrollbar, Text, Canvas, Listbox, StringVar, IntVar, BooleanVar, TclError):
         setattr(mod, obj.__name__, obj)
     font_mod = types.ModuleType("tkinter.font")
     font_mod.families = font.families
