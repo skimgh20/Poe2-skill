@@ -670,7 +670,8 @@ class DuelistHelperApp:
         except Exception:
             asc_ids, asc_taken = [], set()
         if asc_ids:
-            cxp, cyp, radius = width / 2, height / 2, min(width, height) * 0.24
+            cxp, cyp = px(0, 0)
+            radius = max(60, 2600 * scale)
             xs = [nodes[n][0] for n in asc_ids]
             ys = [nodes[n][1] for n in asc_ids]
             span = max(max(xs) - min(xs), max(ys) - min(ys), 1)
