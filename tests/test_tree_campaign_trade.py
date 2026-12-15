@@ -36,3 +36,12 @@ class TradeQueryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteTest(unittest.TestCase):
+    def test_route_starts_at_class_start_and_hits_targets(self):
+        for build in data.BUILDS:
+            route, marks = tree.route(build["id"])
+            self.assertGreater(len(route), 1, build["id"])
+            self.assertTrue(marks, build["id"])
+            self.assertEqual(route[-1], marks[-1][1])

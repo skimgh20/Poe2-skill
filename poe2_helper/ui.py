@@ -466,7 +466,7 @@ class DuelistHelperApp:
         self.tree_panel = wrap
         head = tk.Frame(wrap, bg=BG_PANEL)
         head.grid(row=0, column=0, sticky="ew", padx=8, pady=6)
-        tk.Label(head, text="🌳 패시브 길잡이 — 금색이 목표 노드, 드래그 이동 · 휠 확대",
+        tk.Label(head, text="🌳 패시브 길잡이 — 하늘색 길을 시작점부터 순서대로 찍어",
                  bg=BG_PANEL, fg=GOLD, font=(self.family, 10, "bold")).pack(side="left")
         self._button(head, "전체 보기", self._tree_fit, font_size=8).pack(side="right", padx=2)
         self._button(head, "목표로 이동", self._tree_focus_next, font_size=8).pack(side="right", padx=2)
@@ -502,9 +502,16 @@ class DuelistHelperApp:
             return
         done = self._tree_done()
         self.tree_list.delete(0, "end")
-        for name, _nid, stage in self._tree_targets():
+        try:
+            _route, marks = tree_mod.route(self.build_id)
+            points = {name: pts for name, _nid, pts in marks}
+        except Exception:
+            points = {}
+        for i, (name, _nid, stage) in enumerate(self._tree_targets(), 1):
             mark = "✅" if name in done else "⬜"
-            self.tree_list.insert("end", f"{mark} {name}  ({data.stage_label(stage)})")
+            pts = f" · 누적 {points[name]}포인트" if name in points else ""
+            self.tree_list.insert(
+                "end", f"{mark} {i}. {name}{pts}  ({data.stage_label(stage)})")
 
     def _tree_fit(self) -> None:
         self._tree_scale = None
@@ -603,17 +610,37 @@ class DuelistHelperApp:
                 if o:
                     x2, y2 = px(o[0], o[1])
                     canvas.create_line(x1, y1, x2, y2, fill="#2A2F3A")
+        try:
+            route, _marks = tree_mod.route(self.build_id)
+        except Exception:
+            route = []
+        route_set = set(route)
+        for a, b in zip(route, route[1:]):
+            na, nb = nodes.get(a), nodes.get(b)
+            if na and nb:
+                x1, y1 = px(na[0], na[1])
+                x2, y2 = px(nb[0], nb[1])
+                canvas.create_line(x1, y1, x2, y2, fill="#4FC3F7", width=2)
+        if route and route[0] in nodes:
+            sx, sy = px(nodes[route[0]][0], nodes[route[0]][1])
+            canvas.create_text(sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
+                               font=(self.family, 10, "bold"))
+        order = {nid: i for i, (_n, nid, _s) in enumerate(self._tree_targets(), 1)}
         for nid, node in nodes.items():
             x, y = node[0], node[1]
             if abs(x - cx) > vx or abs(y - cy) > vy:
                 continue
             x1, y1 = px(x, y)
+            if nid in route_set and nid not in targets:
+                canvas.create_oval(x1 - 3, y1 - 3, x1 + 3, y1 + 3,
+                                   fill="#4FC3F7", outline="")
             if nid in targets:
                 is_done = targets[nid] in done
                 r = 7
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=GREEN if is_done else GOLD, outline="")
-                canvas.create_text(x1, y1 - 14, text=targets[nid],
+                canvas.create_text(x1, y1 - 14,
+                                   text=f"{order.get(nid, '')}. {targets[nid]}",
                                    fill=GREEN if is_done else GOLD_LIGHT,
                                    font=(self.family, 9, "bold"))
             elif node[3]:

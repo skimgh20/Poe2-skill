@@ -57,3 +57,57 @@ def target_nodes(build_id: str) -> List[Tuple[str, str, str]]:
                 seen.add(name)
                 out.append((name, ids[0], stage_key))
     return out
+
+CLASS_START = {"duelist": "50986", "witch": "54447", "sorceress": "54447"}
+
+
+def _adjacency():
+    nodes = load_tree()["nodes"]
+    adj = {nid: set(node[4]) for nid, node in nodes.items()}
+    for nid, node in nodes.items():
+        for other in node[4]:
+            if other in adj:
+                adj[other].add(nid)
+    return adj
+
+
+def _bfs(adj, start, goal):
+    from collections import deque
+    prev = {start: None}
+    queue = deque([start])
+    while queue:
+        cur = queue.popleft()
+        if cur == goal:
+            break
+        for nxt in adj.get(cur, ()):
+            if nxt not in prev and not load_tree()["nodes"][nxt][5]:
+                prev[nxt] = cur
+                queue.append(nxt)
+    if goal not in prev:
+        return []
+    path = []
+    cur = goal
+    while cur is not None:
+        path.append(cur)
+        cur = prev[cur]
+    return path[::-1]
+
+
+def route(build_id: str):
+    """시작점부터 목표 노드를 순서대로 잇는 최단 경로.
+
+    반환: (경로 노드 id 목록, [(목표명, 노드id, 누적 포인트)])
+    """
+    start = CLASS_START[data.build_class(build_id)]
+    adj = _adjacency()
+    full = [start]
+    marks = []
+    cur = start
+    for name, nid, _stage in target_nodes(build_id):
+        path = _bfs(adj, cur, nid)
+        if not path:
+            continue
+        full.extend(path[1:])
+        cur = nid
+        marks.append((name, nid, len(full) - 1))
+    return full, marks
