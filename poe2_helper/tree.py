@@ -77,6 +77,36 @@ def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
     all_ids = [nid for nid, n in nodes.items() if n[5] == asc]
     exact = EXACT_TREES.get(build_id, {}).get(stage_key) or []
     taken = {n for n in exact if n in nodes and nodes[n][5] == asc}
+    # 게임처럼 시작점부터 찍은 노드까지 길이 이어지게 중간 노드를 채운다
+    adj = {n: set() for n in all_ids}
+    for n in all_ids:
+        for o in nodes[n][4]:
+            if o in adj:
+                adj[n].add(o)
+                adj[o].add(n)
+    asc_name = {"Duelist1": "Master at Arms", "Duelist2": "Knight",
+                "Witch1": "Infernalist", "Witch2": "Blood Mage",
+                "Witch3": "Lich", "Sorceress1": "Stormweaver",
+                "Sorceress2": "Chronomancer",
+                "Sorceress3": "Disciple of Varashta"}.get(asc)
+    start = next((n for n in all_ids if nodes[n][2] == asc_name), None)
+    if taken and start:
+        from collections import deque
+        prev = {start: None}
+        dq = deque([start])
+        while dq:
+            cur = dq.popleft()
+            for o in adj[cur]:
+                if o not in prev:
+                    prev[o] = cur
+                    dq.append(o)
+        filled = {start}
+        for t in taken:
+            cur = t
+            while cur is not None and cur in prev:
+                filled.add(cur)
+                cur = prev[cur]
+        taken = filled
     return all_ids, taken
 
 
