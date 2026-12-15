@@ -185,8 +185,8 @@ class KeyContentTest(unittest.TestCase):
         self.assertIn("전염 (Contagion)", text)
         self.assertIn("영혼 추출 (Soul Extraction)", text)
         self.assertIn("어둠의 제웅 (Dark Effigy)", text)
-        self.assertIn("영원한 생 (Eternal Life)", asc)
-        self.assertIn("멸망의 속삭임 (Whispers of Doom)", asc)
+        self.assertIn("영원한 생(Eternal Life)", asc)
+        self.assertIn("멸망의 속삭임(Whispers of Doom)", asc)
 
     def test_blood_mage_core(self):
         stages = data.get_build("exsang_bloodmage")["stages"]
@@ -197,8 +197,8 @@ class KeyContentTest(unittest.TestCase):
         self.assertIn("뼈 창살 (Bone Cage)", text)
         self.assertIn("뼈 폭풍 (Bonestorm)", text)
         self.assertIn("비명을 잡는 그물", gear)
-        self.assertIn("피 가시 (Blood Barbs)", asc)
-        self.assertIn("진홍색 힘 (Crimson Power)", asc)
+        self.assertIn("피 가시(Blood Barbs)", asc)
+        self.assertIn("진홍색 힘(Crimson Power)", asc)
 
 
     def test_sorceress_core_skills(self):
