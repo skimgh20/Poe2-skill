@@ -479,12 +479,17 @@ class DuelistHelperApp:
                               lambda e: setattr(self, "_tree_drag", (e.x, e.y)))
         self.tree_canvas.bind("<B1-Motion>", self._tree_drag_move)
         self.tree_canvas.bind("<MouseWheel>", self._tree_wheel)
-        self.tree_canvas.bind("<Configure>", lambda e: self._draw_tree())
+        self.tree_canvas.bind("<Configure>", lambda e: (self._draw_tree(), self._draw_ascendancy()))
+        self.asc_canvas = tk.Canvas(wrap, bg=BG_DEEP, height=160,
+                                    highlightthickness=1,
+                                    highlightbackground="#262B36")
+        self.asc_canvas.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 0))
+        self.asc_canvas.bind("<Configure>", lambda e: self._draw_ascendancy())
         self.tree_list = tk.Listbox(wrap, height=6, bg=BG_ALT, fg=TEXT,
                                     font=(self.family, 9), relief="flat",
                                     highlightthickness=0, selectbackground=GOLD,
                                     selectforeground=BG)
-        self.tree_list.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 8))
+        self.tree_list.grid(row=3, column=0, sticky="ew", padx=8, pady=(4, 8))
         self.tree_list.bind("<<ListboxSelect>>", self._tree_list_select)
         self.tree_list.bind("<Double-Button-1>", self._tree_toggle_done)
 
@@ -663,46 +668,57 @@ class DuelistHelperApp:
                 canvas.create_oval(x1 - 1.5, y1 - 1.5, x1 + 1.5, y1 + 1.5,
                                    fill="#454B58", outline="")
 
-        # 전직 트리 — 게임처럼 가운데 동그라미 안에 따로 그린다
+        self._draw_ascendancy()
+
+    def _draw_ascendancy(self) -> None:
+        canvas = getattr(self, "asc_canvas", None)
+        if canvas is None:
+            return
+        canvas.delete("all")
+        width = canvas.winfo_width()
+        height = canvas.winfo_height()
+        if width < 50 or height < 50:
+            return
         try:
+            nodes = tree_mod.load_tree()["nodes"]
             asc_ids, asc_taken = tree_mod.ascendancy_nodes(
                 self.build_id, self.stage_key)
         except Exception:
-            asc_ids, asc_taken = [], set()
-        if asc_ids:
-            cxp, cyp = px(0, 0)
-            radius = 1450 * scale
-            xs = [nodes[n][0] for n in asc_ids]
-            ys = [nodes[n][1] for n in asc_ids]
-            span = max(max(xs) - min(xs), max(ys) - min(ys), 1)
-            def apx(nid):
-                n = nodes[nid]
-                return (cxp + (n[0] - (min(xs) + max(xs)) / 2) / span * radius * 1.7,
-                        cyp + (n[1] - (min(ys) + max(ys)) / 2) / span * radius * 1.7)
-            canvas.create_oval(cxp - radius, cyp - radius, cxp + radius,
-                               cyp + radius, fill=BG_DEEP, outline=GOLD, width=2)
-            asc_set = set(asc_ids)
-            for nid in asc_ids:
-                x1, y1 = apx(nid)
-                for other in nodes[nid][4]:
-                    if other in asc_set:
-                        x2, y2 = apx(other)
-                        both = nid in asc_taken and other in asc_taken
-                        canvas.create_line(x1, y1, x2, y2,
-                                           fill=GOLD if both else "#2A2F3A",
-                                           width=2 if both else 1)
-            for nid in asc_ids:
-                x1, y1 = apx(nid)
-                taken = nid in asc_taken
-                r = 5 if nodes[nid][3] else 3
-                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
-                                   fill=GOLD if taken else "#454B58", outline="")
-                if taken and nodes[nid][3] and nodes[nid][2]:
-                    canvas.create_text(x1, y1 - 11, text=nodes[nid][2],
-                                       fill=GOLD_LIGHT,
-                                       font=(self.family, 8, "bold"))
-            canvas.create_text(cxp, cyp - radius - 10, text="전직",
-                               fill=GOLD, font=(self.family, 10, "bold"))
+            return
+        if not asc_ids:
+            return
+        canvas.create_text(8, 8, anchor="nw", text="⭐ 전직 트리",
+                           fill=GOLD, font=(self.family, 10, "bold"))
+        xs = [nodes[n][0] for n in asc_ids]
+        ys = [nodes[n][1] for n in asc_ids]
+        span_x = max(max(xs) - min(xs), 1)
+        span_y = max(max(ys) - min(ys), 1)
+        scale = min((width - 40) / span_x, (height - 36) / span_y)
+        ox = width / 2 - (min(xs) + max(xs)) / 2 * scale
+        oy = (height + 16) / 2 - (min(ys) + max(ys)) / 2 * scale
+        def apx(nid):
+            n = nodes[nid]
+            return ox + n[0] * scale, oy + n[1] * scale
+        asc_set = set(asc_ids)
+        for nid in asc_ids:
+            x1, y1 = apx(nid)
+            for other in nodes[nid][4]:
+                if other in asc_set:
+                    x2, y2 = apx(other)
+                    both = nid in asc_taken and other in asc_taken
+                    canvas.create_line(x1, y1, x2, y2,
+                                       fill=GOLD if both else "#2A2F3A",
+                                       width=2 if both else 1)
+        for nid in asc_ids:
+            x1, y1 = apx(nid)
+            taken = nid in asc_taken
+            r = 5 if nodes[nid][3] else 3
+            canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                               fill=GOLD if taken else "#454B58", outline="")
+            if taken and nodes[nid][3] and nodes[nid][2]:
+                canvas.create_text(x1, y1 - 11, text=nodes[nid][2],
+                                   fill=GOLD_LIGHT,
+                                   font=(self.family, 8, "bold"))
 
     # ------------------------------------------------------------------ 캠페인 체크리스트
     def _make_campaign_panel(self, parent) -> None:
