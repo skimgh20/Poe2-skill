@@ -48,6 +48,7 @@ class _Widget:
         self._after = []
         self._clip = ""
         self._mapped = False      # grid/pack 등으로 실제로 배치됐는지
+        self._destroyed = False
         self.bindings = {}
         self._text_content = kw.get("text", "")
         if master is not None and hasattr(master, "children"):
@@ -127,7 +128,20 @@ class _Widget:
     def winfo_height(self):
         return 820
 
+    def lift(self, *a):
+        self._lifted = True
+
+    def focus_force(self):
+        pass
+
+    def focus_set(self):
+        pass
+
+    def winfo_exists(self):
+        return 0 if getattr(self, "_destroyed", False) else 1
+
     def destroy(self):
+        self._destroyed = True
         for child in list(self.children.values()):
             try:
                 child.destroy()
@@ -200,6 +214,52 @@ class Tk(_Widget):
 
     def update_idletasks(self):
         pass
+
+
+class Toplevel(_Widget):
+    """별도 창 스텁 — 제목/크기/닫기 프로토콜을 기록한다."""
+
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self._title = ""
+        self._geometry = "420x560"
+        self.protocols = {}
+        self._attributes = {}
+
+    def title(self, text=None):
+        if text is not None:
+            self._title = text
+        return self._title
+
+    def geometry(self, value=None):
+        if value is not None:
+            self._geometry = value
+        return self._geometry
+
+    def minsize(self, *a):
+        self._minsize = a
+
+    def maxsize(self, *a):
+        pass
+
+    def attributes(self, *a, **k):
+        if len(a) >= 2:
+            self._attributes[a[0]] = a[1]
+        return self._attributes.get(a[0]) if a else 1
+
+    def protocol(self, name=None, func=None):
+        if name is not None:
+            self.protocols[name] = func
+        return self.protocols.get(name)
+
+    def transient(self, *a):
+        pass
+
+    def withdraw(self):
+        self._mapped = False
+
+    def deiconify(self):
+        self._mapped = True
 
 
 class Frame(_Widget):
@@ -350,7 +410,7 @@ class font:
 def build_module():
     """가짜 tkinter 모듈을 만들어 돌려준다."""
     mod = types.ModuleType("tkinter")
-    for obj in (Tk, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
+    for obj in (Tk, Toplevel, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
                 Scale, Scrollbar, Text, Canvas, Listbox, Entry, StringVar, IntVar, BooleanVar, TclError):
         setattr(mod, obj.__name__, obj)
     font_mod = types.ModuleType("tkinter.font")

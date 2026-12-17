@@ -7,7 +7,9 @@
 * 메뉴 탭: 📖 빌드 / 🎯 아이템 / 🌳 패시브 / ✅ 캠페인 / 💬 대화 / ▦ 둘 다
   — 눌러서 보는 화면을 바꾼다. 빌드나 아이템 하나만 보면 창이 확 작아진다.
 * 대화 화면: ntfy.sh 공개 토픽으로 헬퍼 사용자끼리 채팅한다(chat.py).
-  기본은 꺼짐이라 연결 버튼을 눌러야 네트워크를 쓴다.
+  기본은 꺼짐이라 연결 버튼을 눌러야 네트워크를 쓴다. 대화 탭의
+  🪟 창 분리나 미니 모드의 💬 버튼으로 별도 창으로 떼어낼 수 있고,
+  메인 창을 미니로 줄여도 분리 창은 그대로 남는다(연결·메시지 공유).
 * 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
   빌드를 정한 뒤에는 선택 영역을 접어(▲ 선택 접기) 가이드만 크게 볼 수 있고,
   접힌 상태에서는 선택한 직업·빌드·액트 구간이 한 줄 요약으로 남는다.
@@ -179,6 +181,14 @@ class DuelistHelperApp:
         self._chat_messages: list = []
         self._chat_seen_ids: set = set()
         self._chat_poll_job: Optional[str] = None
+        # 대화 화면은 메인 탭과 분리 창이 같은 연결·메시지·입력값을 공유한다.
+        # 화면(view)만 여러 개 두고 상태는 여기 한곳에만 둔다.
+        self._chat_views: list = []
+        self.chat_window = None
+        self._chat_detached_view = None
+        self.chat_nick_var = None
+        self.chat_status_var = None
+        self.chat_input_var = None
         self._update_release: Optional[updater.ReleaseInfo] = None
         self._update_busy = False
         self._update_progress_pct = -1
@@ -820,6 +830,7 @@ class DuelistHelperApp:
         self._paint_eval_buttons()
         self._paint_decor_buttons()
         self._paint_selector_bar()
+        self._paint_chat_button()
         self.refresh_stage()
         self.settings["theme"] = theme_id
         _save_settings(self.settings)
@@ -1417,18 +1428,40 @@ class DuelistHelperApp:
 
     # ------------------------------------------------------------------ 대화 (ntfy.sh 채팅)
     def _make_chat_panel(self, parent) -> None:
-        """💬 대화 패널 — 닉네임·연결 토글·메시지 목록·입력칸.
+        """💬 대화 탭 패널 — 분리 창과 같은 화면을 공유 상태로 그린다."""
+        view = self._build_chat_view(parent, detached=False)
+        self.chat_panel = view["wrap"]
 
-        기본은 꺼짐이다. 연결 버튼을 눌러야 ntfy.sh 토픽을 구독한다.
+    def _build_chat_view(self, parent, *, detached: bool) -> dict:
+        """채팅 화면 한 벌(닉네임·연결·목록·입력)을 만들어 돌려준다.
+
+        메인 탭과 분리 창이 이걸 각각 한 벌씩 갖지만, 연결(chat_client)·
+        메시지 목록·닉네임/상태/입력 StringVar 는 앱에 하나만 있어
+        어느 창에서 보내든 양쪽에 똑같이 보인다. 연결도 하나만 만든다.
+        기본은 꺼짐이라 연결 버튼을 눌러야 ntfy.sh 토픽을 구독한다.
         네트워크 작업은 chat.ChatClient 백그라운드 스레드가 하고,
         이 화면은 큐(_poll_chat)만 비우므로 창이 멈추지 않는다.
         """
+        view: dict = {"detached": detached}
         wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
                         highlightbackground=self.c["border"])
-        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
+        if detached:
+            wrap.pack(fill="both", expand=True, padx=10, pady=10)
+        else:
+            wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
-        self.chat_panel = wrap
+        view["wrap"] = wrap
+
+        # 닉네임·상태·입력값은 화면끼리 같은 변수를 쓴다(한쪽에서 치면
+        # 다른 쪽에도 그대로 보인다).
+        if self.chat_nick_var is None:
+            self.chat_nick_var = tk.StringVar(value=self.chat_nickname)
+        if self.chat_status_var is None:
+            self.chat_status_var = tk.StringVar(
+                value="꺼져 있어 · 연결을 누르면 헬퍼 사용자끼리 대화할 수 있어")
+        if self.chat_input_var is None:
+            self.chat_input_var = tk.StringVar(value="")
 
         head = tk.Frame(wrap, bg=self.c["panel"])
         head.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 3))
@@ -1438,24 +1471,31 @@ class DuelistHelperApp:
         tk.Label(head, text="닉네임", bg=self.c["panel"], fg=self.c["dim"],
                  font=(self.family, 9)).grid(row=0, column=1, sticky="w",
                                               padx=(8, 3))
-        self.chat_nick_var = tk.StringVar(value=self.chat_nickname)
-        self.chat_nick_entry = tk.Entry(
-            head, textvariable=self.chat_nick_var, width=12,
+        nick_entry = tk.Entry(
+            head, textvariable=self.chat_nick_var, width=10,
             bg=self.c["alt"], fg=self.c["text"],
             insertbackground=self.c["accent"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=self.c["border"],
             highlightcolor=self.c["accent"], font=(self.family, 9))
-        self.chat_nick_entry.grid(row=0, column=2, sticky="ew", padx=2)
-        self.chat_nick_entry.bind("<FocusOut>",
-                                  lambda e: self._save_chat_nickname())
-        self.chat_nick_entry.bind("<Return>",
-                                  lambda e: self._save_chat_nickname())
-        self.chat_connect_btn = self._button(
+        nick_entry.grid(row=0, column=2, sticky="ew", padx=2)
+        nick_entry.bind("<FocusOut>",
+                        lambda e: self._save_chat_nickname())
+        nick_entry.bind("<Return>",
+                        lambda e: self._save_chat_nickname())
+        view["nick_entry"] = nick_entry
+        connect_btn = self._button(
             head, "🔌 연결", self.toggle_chat, font_size=9)
-        self.chat_connect_btn.grid(row=0, column=3, padx=(4, 2))
+        connect_btn.grid(row=0, column=3, padx=(4, 2))
+        view["connect_btn"] = connect_btn
+        if detached:
+            window_btn = self._button(
+                head, "↩ 탭으로", self.close_chat_window, font_size=9)
+        else:
+            window_btn = self._button(
+                head, "🪟 창 분리", self.open_chat_window, font_size=9)
+        window_btn.grid(row=0, column=4, padx=(2, 2))
+        view["window_btn"] = window_btn
 
-        self.chat_status_var = tk.StringVar(
-            value="꺼져 있어 · 연결을 누르면 헬퍼 사용자끼리 대화할 수 있어")
         tk.Label(wrap, textvariable=self.chat_status_var, bg=self.c["panel"],
                  fg=self.c["dim"], font=(self.family, 8), anchor="w",
                  justify="left", wraplength=420).grid(
@@ -1468,46 +1508,193 @@ class DuelistHelperApp:
         box.columnconfigure(0, weight=1)
         frame, text = self._make_text(box, height=13, font_size=9)
         frame.grid(row=0, column=0, sticky="nsew")
-        self.chat_text = text
+        view["text"] = text
         text.configure(state="disabled")
 
         bottom = tk.Frame(wrap, bg=self.c["panel"])
         bottom.grid(row=3, column=0, sticky="ew", padx=8, pady=(3, 8))
         bottom.columnconfigure(0, weight=1)
-        self.chat_input_var = tk.StringVar(value="")
-        self.chat_input = tk.Entry(
+        chat_input = tk.Entry(
             bottom, textvariable=self.chat_input_var,
             bg=self.c["alt"], fg=self.c["text"],
             insertbackground=self.c["accent"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=self.c["border"],
             highlightcolor=self.c["accent"], font=(self.family, 10))
-        self.chat_input.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self.chat_input.bind("<Return>", lambda e: self.on_chat_send())
-        self.chat_send_btn = self._button(
-            bottom, "보내기", self.on_chat_send, font_size=9)
-        self.chat_send_btn.grid(row=0, column=1)
-        self._paint_chat_button()
+        chat_input.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        chat_input.bind("<Return>", lambda e, v=view: self.on_chat_send(v))
+        view["input"] = chat_input
+        send_btn = self._button(
+            bottom, "보내기", lambda v=view: self.on_chat_send(v), font_size=9)
+        send_btn.grid(row=0, column=1)
+        view["send_btn"] = send_btn
 
-    def _paint_chat_button(self) -> None:
-        btn = getattr(self, "chat_connect_btn", None)
-        if btn is None:
-            return
-        connected = self.chat_client is not None and self.chat_client.running
+        self._chat_views.append(view)
+        if not detached:
+            # 기존 이름 호환 — 메인 탭 위젯을 가리킨다.
+            self.chat_nick_entry = nick_entry
+            self.chat_connect_btn = connect_btn
+            self.chat_detach_btn = window_btn
+            self.chat_text = text
+            self.chat_input = chat_input
+            self.chat_send_btn = send_btn
+        self._paint_chat_button()
+        self._render_chat_messages()
+        return view
+
+    # --- 분리 창 -----------------------------------------------------------
+    def open_chat_window(self):
+        """채팅을 별도 창으로 연다. 이미 열려 있으면 그 창을 앞으로."""
+        window = getattr(self, "chat_window", None)
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.lift()
+                    try:
+                        window.focus_force()
+                    except Exception:
+                        pass
+                    return window
+            except Exception:
+                pass
+            self.chat_window = None
+            self._chat_detached_view = None
         try:
-            if connected:
-                btn.configure(text="🔌 끊기", bg=self.c["accent"],
-                              fg=self.c["bg"],
-                              highlightbackground=self.c["accent_light"],
-                              activebackground=self.c["accent_light"],
-                              activeforeground=self.c["bg"])
-            else:
-                btn.configure(text="🔌 연결", bg=self.c["alt"],
-                              fg=self.c["text"],
-                              highlightbackground=self.c["alt"],
-                              activebackground=self.c["accent"],
-                              activeforeground=self.c["bg"])
+            window = tk.Toplevel(self.root)
+        except Exception:
+            return None
+        self.chat_window = window
+        try:
+            window.title("💬 PoE2-Helper 대화")
         except Exception:
             pass
+        try:
+            window.configure(bg=self.c["bg"])
+        except Exception:
+            pass
+        geometry = self.settings.get("chat_window_geometry") or "420x560"
+        try:
+            window.geometry(str(geometry))
+        except Exception:
+            try:
+                window.geometry("420x560")
+            except Exception:
+                pass
+        try:
+            window.minsize(340, 420)
+        except Exception:
+            pass
+        # 메인 창과 같은 항상 위·투명도를 따라간다. transient 로 묶지는
+        # 않는다 — 메인 창을 미니로 줄이거나 옮겨도 분리 창은 그대로 남아야 한다.
+        try:
+            window.attributes("-topmost", bool(self.topmost_var.get()))
+        except Exception:
+            pass
+        try:
+            window.attributes(
+                "-alpha", max(0.35, int(self.opacity_var.get()) / 100.0))
+        except Exception:
+            pass
+        view = self._build_chat_view(window, detached=True)
+        self._chat_detached_view = view
+        self.chat_win_nick_entry = view["nick_entry"]
+        self.chat_win_connect_btn = view["connect_btn"]
+        self.chat_win_text = view["text"]
+        self.chat_win_input = view["input"]
+        self.chat_win_send_btn = view["send_btn"]
+        try:
+            window.protocol("WM_DELETE_WINDOW", self.close_chat_window)
+        except Exception:
+            pass
+        try:
+            window.lift()
+            view["input"].focus_set()
+        except Exception:
+            pass
+        self._paint_chat_button()
+        return window
+
+    def _save_chat_window_geometry(self) -> None:
+        window = getattr(self, "chat_window", None)
+        if window is None:
+            return
+        try:
+            geometry = window.geometry()
+        except Exception:
+            return
+        if geometry:
+            self.settings["chat_window_geometry"] = geometry
+            _save_settings(self.settings)
+
+    def close_chat_window(self) -> None:
+        """분리 창을 닫고 메인 대화 탭으로 돌아온다(연결·메시지는 유지)."""
+        window = getattr(self, "chat_window", None)
+        if window is None:
+            return
+        self._save_chat_window_geometry()
+        view = self._chat_detached_view
+        self.chat_window = None
+        self._chat_detached_view = None
+        if view is not None:
+            if view in self._chat_views:
+                self._chat_views.remove(view)
+            # 닫힌 창의 텍스트 위젯은 테마 변경 때 다시 칠하지 않는다.
+            text = view.get("text")
+            self._text_widgets = [
+                (w, size) for (w, size) in self._text_widgets if w is not text]
+        for name in ("chat_win_nick_entry", "chat_win_connect_btn",
+                     "chat_win_text", "chat_win_input", "chat_win_send_btn"):
+            if hasattr(self, name):
+                delattr(self, name)
+        try:
+            window.destroy()
+        except Exception:
+            pass
+        self._paint_chat_button()
+        self._render_chat_messages()
+        # 미니 모드에서는 메인 창을 펼치지 않는다 — 미니인 채로 대화만
+        # 닫는 게 목적이라, 펼치는 건 사용자가 ▣ 펼치기로 정한다.
+        if not self.mini and not self._closing:
+            self.set_view("chat")
+
+    def _paint_chat_button(self) -> None:
+        connected = self.chat_client is not None and self.chat_client.running
+        for view in list(getattr(self, "_chat_views", [])):
+            btn = view.get("connect_btn")
+            if btn is None:
+                continue
+            try:
+                if connected:
+                    btn.configure(text="🔌 끊기", bg=self.c["accent"],
+                                  fg=self.c["bg"],
+                                  highlightbackground=self.c["accent_light"],
+                                  activebackground=self.c["accent_light"],
+                                  activeforeground=self.c["bg"])
+                else:
+                    btn.configure(text="🔌 연결", bg=self.c["alt"],
+                                  fg=self.c["text"],
+                                  highlightbackground=self.c["alt"],
+                                  activebackground=self.c["accent"],
+                                  activeforeground=self.c["bg"])
+            except Exception:
+                pass
+        # 미니 바 💬 버튼 — 분리 창이 열려 있으면 금색으로 표시한다.
+        mini_btn = getattr(self, "mini_chat_btn", None)
+        if mini_btn is not None:
+            try:
+                if getattr(self, "chat_window", None) is not None:
+                    mini_btn.configure(
+                        bg=self.c["accent"], fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent_light"],
+                        activeforeground=self.c["bg"])
+                else:
+                    mini_btn.configure(
+                        bg=self.c["alt"], fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"])
+            except Exception:
+                pass
 
     def _save_chat_nickname(self) -> str:
         raw = ""
@@ -1549,7 +1736,7 @@ class DuelistHelperApp:
             except Exception:
                 pass
 
-    def on_chat_send(self) -> None:
+    def on_chat_send(self, view=None) -> None:
         raw = ""
         try:
             raw = self.chat_input_var.get()
@@ -1580,8 +1767,11 @@ class DuelistHelperApp:
             self.chat_input_var.set("")
         except Exception:
             pass
+        entry = (view or {}).get("input") if isinstance(view, dict) else None
+        if entry is None:
+            entry = getattr(self, "chat_input", None)
         try:
-            self.chat_input.focus_set()
+            entry.focus_set()
         except Exception:
             pass
 
@@ -1595,19 +1785,20 @@ class DuelistHelperApp:
         self._render_chat_messages()
 
     def _render_chat_messages(self) -> None:
-        widget = getattr(self, "chat_text", None)
-        if widget is None:
-            return
-        try:
-            widget.configure(state="normal")
-            widget.delete("1.0", "end")
-            for msg in self._chat_messages:
-                tag = "chat_mine" if msg.mine else "chat_other"
-                widget.insert("end", msg.format() + "\n", tag)
-            widget.configure(state="disabled")
-            widget.see("end")
-        except Exception:
-            pass
+        for view in list(getattr(self, "_chat_views", [])):
+            widget = view.get("text")
+            if widget is None:
+                continue
+            try:
+                widget.configure(state="normal")
+                widget.delete("1.0", "end")
+                for msg in self._chat_messages:
+                    tag = "chat_mine" if msg.mine else "chat_other"
+                    widget.insert("end", msg.format() + "\n", tag)
+                widget.configure(state="disabled")
+                widget.see("end")
+            except Exception:
+                pass
 
     def _poll_chat(self) -> None:
         """채팅 큐를 비워 화면에 반영한다. 연결 안 했으면 할 일이 없다."""
@@ -1821,8 +2012,15 @@ class DuelistHelperApp:
                                           font_size=8)
         self.mini_eval_btn.grid(row=0, column=3, padx=(2, 2), pady=4)
 
+        # 미니 모드에서도 대화를 별도 창으로 열 수 있게 💬 버튼을 둔다.
+        # 분리 창은 메인 창을 미니로 줄여도 그대로 남는다.
+        self.mini_chat_btn = self._button(self.mini_bar, "💬", self.open_chat_window,
+                                          font_size=8)
+        self.mini_chat_btn.grid(row=0, column=4, padx=(2, 2), pady=4)
+
         expand = self._button(self.mini_bar, "▣ 펼치기", self.toggle_mini, font_size=8)
-        expand.grid(row=0, column=4, padx=(2, 8), pady=4)
+        expand.grid(row=0, column=5, padx=(2, 8), pady=4)
+        self._paint_chat_button()
 
     def _update_mini_label(self) -> None:
         text = present.mini_text(self.build_id, self.stage_key, None)
@@ -2319,6 +2517,8 @@ class DuelistHelperApp:
         if self.chat_client is not None:
             self.chat_client.stop()
             self.chat_client = None
+        # 분리 창 위치/크기를 저장하고 같이 닫는다(_closing 이라 탭 전환 없음).
+        self.close_chat_window()
         for job in (self._poll_job, self._hotkey_job, self._chat_poll_job):
             try:
                 if job is not None:
