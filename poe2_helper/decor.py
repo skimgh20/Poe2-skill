@@ -2,8 +2,9 @@
 """꾸미기 — 테마 색상과 까망이 말풍선 문구.
 
 UI(tkinter)와 분리해 두어 색상 대비와 문구를 테스트로 검사할 수 있다.
-테마는 전부 어두운 배경이고, 본문 글자는 배경과 대비 7:1 이상,
+어두운 테마 4종과 흰색(라이트) 테마 1종. 본문 글자는 배경과 대비 7:1 이상,
 보조 글자도 4.5:1 이상이 되게 골랐다(가시성이 가장 중요).
+흰색 테마는 판정·강조 색을 어둡게 골라 흰 배경에서도 읽히게 했다.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Dict, Optional, Tuple
 # 색상 키: bg(창 배경) panel(패널) alt(버튼) deep(깊은 배경)
 # accent(강조) accent_light(밝은 강조) text(본문) soft(보조) dim(흐린 글자)
 # border(테두리) supp(보조 젬) footer(맨 아래 작은 글자) skill(스킬 이름)
-# good/ok/mid/bad(판정) warn(경고)
+# good/ok/mid/bad(판정) warn(경고) route(패시브 길잡이 길)
 THEMES: Dict[str, dict] = {
     "dark": {
         "label": "기본 다크",
@@ -25,6 +26,7 @@ THEMES: Dict[str, dict] = {
             "border": "#262B36", "supp": "#9FB4CC", "footer": "#8A919C",
             "skill": "#FFFFFF", "good": "#6FD08C", "ok": "#A8D8A8",
             "mid": "#E0B84A", "bad": "#C9A05C", "warn": "#E08A5A",
+            "route": "#4FC3F7",
         },
     },
     "purple": {
@@ -36,6 +38,7 @@ THEMES: Dict[str, dict] = {
             "border": "#352A52", "supp": "#B7C9E8", "footer": "#9C8FBA",
             "skill": "#FFFFFF", "good": "#7FE0A0", "ok": "#B2E4C0",
             "mid": "#F0C75E", "bad": "#E3B878", "warn": "#F0A878",
+            "route": "#4FC3F7",
         },
     },
     "blue": {
@@ -47,6 +50,7 @@ THEMES: Dict[str, dict] = {
             "border": "#26394E", "supp": "#A8D8C8", "footer": "#869DB2",
             "skill": "#FFFFFF", "good": "#6FD08C", "ok": "#A8D8A8",
             "mid": "#F0C75E", "bad": "#E3B878", "warn": "#F0A878",
+            "route": "#4FC3F7",
         },
     },
     "green": {
@@ -58,6 +62,19 @@ THEMES: Dict[str, dict] = {
             "border": "#2A4030", "supp": "#A8C8E0", "footer": "#8CA88C",
             "skill": "#FFFFFF", "good": "#7FE08F", "ok": "#B8E8B0",
             "mid": "#F0C75E", "bad": "#E3B878", "warn": "#F0A878",
+            "route": "#4FC3F7",
+        },
+    },
+    "white": {
+        "label": "흰색",
+        "colors": {
+            "bg": "#FFFFFF", "panel": "#F7F7F5", "alt": "#E6E6DF",
+            "deep": "#F2F2EE", "accent": "#7A5F00", "accent_light": "#665000",
+            "text": "#1B1B1B", "soft": "#3D4451", "dim": "#565D66",
+            "border": "#AFAFA2", "supp": "#33506E", "footer": "#5A6068",
+            "skill": "#000000", "good": "#166B2C", "ok": "#1F5E24",
+            "mid": "#8A5A00", "bad": "#B3261E", "warn": "#A8430F",
+            "route": "#01579B",
         },
     },
 }

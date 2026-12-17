@@ -98,3 +98,40 @@ class ThemeUiTest(FakeTkUiTest):
             self.assertEqual(app2.theme_id, "dark")
         finally:
             app2.on_close()
+
+
+class WhiteThemeUiTest(FakeTkUiTest):
+    def test_white_theme_button_exists(self):
+        self.assertIn("white", self.app.theme_buttons)
+
+    def test_set_white_theme_repaints_bubble_and_saves(self):
+        self.app.set_theme("white")
+        colors = decor.theme_colors("white")
+        self.assertEqual(self.app.theme_id, "white")
+        self.assertEqual(self.app.full.options["bg"], colors["bg"])
+        self.assertEqual(self.app.theme_buttons["white"].options["bg"],
+                         colors["accent"])
+        # 말풍선은 검은 바탕에 흰 글자 — 흰 배경에서도 읽힌다.
+        self.assertEqual(self.app.kkamang_bubble.options["bg"],
+                         colors["text"])
+        self.assertEqual(self.app.kkamang_bubble.options["fg"],
+                         colors["bg"])
+        self.assertEqual(self.settings_file()["theme"], "white")
+        # 다시 어두운 테마로 돌아오면 말풍선도 밝은 바탕으로 복귀한다.
+        self.app.set_theme("dark")
+        dark = decor.theme_colors("dark")
+        self.assertEqual(self.app.kkamang_bubble.options["bg"], dark["text"])
+        self.assertEqual(self.app.kkamang_bubble.options["fg"], dark["bg"])
+
+    def test_white_theme_survives_restart(self):
+        self.write_settings({"theme": "white"})
+        root2 = fake_tk.Tk()
+        app2 = self.ui.DuelistHelperApp(root2)
+        try:
+            self.assertEqual(app2.theme_id, "white")
+            self.assertEqual(app2.full.options["bg"],
+                             decor.theme_colors("white")["bg"])
+            self.assertEqual(app2.kkamang_bubble.options["bg"],
+                             decor.theme_colors("white")["text"])
+        finally:
+            app2.on_close()

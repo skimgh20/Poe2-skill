@@ -13,7 +13,7 @@
   게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
 * 시작할 때 GitHub Releases 에서 새 버전을 확인하고, 있으면 업데이트 버튼이
   금색으로 바뀐다. 누르면 새 EXE 를 받아 교체·재시작한다(updater.py).
-* 꾸미기: 상단에서 테마 색상(기본 다크/보라/파랑/초록)을 고를 수 있고,
+* 꾸미기: 상단에서 테마 색상(기본 다크/보라/파랑/초록/흰색)을 고를 수 있고,
   아이템 칸 구석의 까망이가 판정 결과를 말풍선으로 말해준다.
   까망이는 상단 토글 버튼으로 켜고 끌 수 있다. 둘 다 설정에 저장된다.
 
@@ -581,14 +581,28 @@ class DuelistHelperApp:
             strip, width=44, height=44, bg=self.c["bg"],
             highlightthickness=0, bd=0)
         self.kkamang_canvas.pack(side="left", padx=(2, 4))
-        # 말풍선은 테마와 상관없이 흰 바탕에 검은 글자 — 제일 잘 읽힌다.
+        # 말풍선은 배경과 반전된 색 — 어두운 테마에선 밝은 바탕,
+        # 흰색 테마에선 검은 바탕이라 어느 테마에서도 제일 잘 읽힌다.
         self.kkamang_bubble = tk.Label(
-            strip, text=decor.KKAMANG_IDLE, bg="#FFFFFF", fg="#111318",
+            strip, text=decor.KKAMANG_IDLE,
             font=(self.family, 10, "bold"), padx=10, pady=5,
-            relief="flat", bd=0, anchor="w", justify="left", wraplength=300)
+            relief="flat", bd=0, highlightthickness=1,
+            anchor="w", justify="left", wraplength=300)
         self.kkamang_bubble.pack(side="left", pady=4)
+        self._paint_kkamang_bubble()
         self._draw_kkamang()
         self._apply_kkamang_visibility()
+
+    def _paint_kkamang_bubble(self) -> None:
+        bubble = getattr(self, "kkamang_bubble", None)
+        if bubble is None:
+            return
+        try:
+            bubble.configure(bg=self.c["text"], fg=self.c["bg"],
+                             highlightbackground=self.c["border"],
+                             highlightcolor=self.c["border"])
+        except Exception:
+            pass
 
     def _draw_kkamang(self) -> None:
         """검은 털복숭이 까망이를 캔버스 도형으로 그린다(외부 파일 없음)."""
@@ -672,6 +686,7 @@ class DuelistHelperApp:
             except Exception:
                 pass
         self._draw_kkamang()
+        self._paint_kkamang_bubble()
         if self.view_mode == "tree":
             self._draw_tree()
         self._paint_class_buttons()
@@ -1027,13 +1042,13 @@ class DuelistHelperApp:
             if na and nb:
                 x1, y1 = px(na[0], na[1])
                 x2, y2 = px(nb[0], nb[1])
-                canvas.create_line(x1, y1, x2, y2, fill="#4FC3F7",
+                canvas.create_line(x1, y1, x2, y2, fill=self.c["route"],
                                    width=3 if scale >= 0.035 else 2)
         start_id = tree_mod.CLASS_START.get(data.build_class(self.build_id))
         if start_id in nodes:
             sx, sy = px(nodes[start_id][0], nodes[start_id][1])
             self._canvas_text_halo(
-                canvas, sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
+                canvas, sx, sy - 16, text="▶ 시작", fill=self.c["route"],
                 font=(self.family, 11 if scale >= 0.035 else 10, "bold"))
         order = {nid: i for i, nid in enumerate(targets, 1)}
         for nid, node in nodes.items():
@@ -1043,7 +1058,7 @@ class DuelistHelperApp:
             x1, y1 = px(x, y)
             if nid in route_set and nid not in targets:
                 canvas.create_oval(x1 - 3, y1 - 3, x1 + 3, y1 + 3,
-                                   fill="#4FC3F7", outline="")
+                                   fill=self.c["route"], outline="")
             if nid in targets:
                 is_done = targets[nid] in done
                 r = 10 if scale >= 0.07 else 8 if scale >= 0.035 else 7

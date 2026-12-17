@@ -19,6 +19,15 @@ class ThemeTest(unittest.TestCase):
         for theme_id in ("dark", "purple", "blue", "green"):
             self.assertIn(theme_id, decor.THEMES)
 
+    def test_white_theme_exists(self):
+        self.assertIn("white", decor.THEMES)
+        self.assertEqual(decor.theme_label("white"), "흰색")
+        self.assertEqual(decor.normalize_theme("white"), "white")
+        # 흰색 테마는 실제로 밝은 배경이다.
+        self.assertGreater(
+            decor.contrast_ratio("#000000",
+                                 decor.theme_colors("white")["bg"]), 15.0)
+
     def test_all_themes_have_same_color_keys(self):
         key_sets = {frozenset(t["colors"]) for t in decor.THEMES.values()}
         self.assertEqual(len(key_sets), 1)
@@ -27,7 +36,7 @@ class ThemeTest(unittest.TestCase):
         # 가시성이 가장 중요 — 본문 7:1, 보조/흐린 글자/강조 4.5:1 이상.
         for theme_id, theme in decor.THEMES.items():
             c = theme["colors"]
-            for bg_key in ("bg", "panel", "alt"):
+            for bg_key in ("bg", "panel", "alt", "deep"):
                 self.assertGreaterEqual(
                     decor.contrast_ratio(c["text"], c[bg_key]), 7.0,
                     f"{theme_id} text on {bg_key}")
