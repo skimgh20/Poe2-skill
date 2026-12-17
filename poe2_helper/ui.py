@@ -730,9 +730,18 @@ class DuelistHelperApp:
         head.grid(row=0, column=0, sticky="ew", padx=8, pady=6)
         tk.Label(head, text="🌳 패시브 길잡이 — 하늘색 길을 시작점부터 순서대로 찍어",
                  bg=self.c["panel"], fg=self.c["accent"], font=(self.family, 10, "bold")).pack(side="left")
-        self._button(head, "전체 보기", self._tree_fit, font_size=8).pack(side="right", padx=2)
+        self.tree_reset_btn = self._button(
+            head, "전체 보기", self._tree_fit, font_size=8)
+        self.tree_reset_btn.pack(side="right", padx=2)
+        self.tree_zoom_in_btn = self._button(
+            head, "＋", lambda: self._tree_zoom(1.35), font_size=9, pad=2)
+        self.tree_zoom_in_btn.pack(side="right", padx=1)
+        self.tree_zoom_out_btn = self._button(
+            head, "−", lambda: self._tree_zoom(1 / 1.35), font_size=9, pad=2)
+        self.tree_zoom_out_btn.pack(side="right", padx=1)
         self._button(head, "목표로 이동", self._tree_focus_next, font_size=8).pack(side="right", padx=2)
-        self.tree_canvas = tk.Canvas(wrap, bg=self.c["deep"], highlightthickness=0)
+        self.tree_canvas = tk.Canvas(wrap, bg=self.c["deep"], highlightthickness=0,
+                                     cursor="fleur")
         self.tree_canvas.grid(row=1, column=0, sticky="nsew")
         self._tree_scale = None
         self._tree_cx = self._tree_cy = 0.0
@@ -740,18 +749,53 @@ class DuelistHelperApp:
         self.tree_canvas.bind("<ButtonPress-1>",
                               lambda e: setattr(self, "_tree_drag", (e.x, e.y)))
         self.tree_canvas.bind("<B1-Motion>", self._tree_drag_move)
+        self.tree_canvas.bind("<ButtonRelease-1>",
+                              lambda e: setattr(self, "_tree_drag", None))
         self.tree_canvas.bind("<MouseWheel>", self._tree_wheel)
+        self.tree_canvas.bind("<Button-4>", lambda e: self._tree_wheel(e, 1))
+        self.tree_canvas.bind("<Button-5>", lambda e: self._tree_wheel(e, -1))
+        self.tree_canvas.bind("<Double-Button-1>", lambda e: self._tree_fit())
         self.tree_canvas.bind("<Configure>", lambda e: (self._draw_tree(), self._draw_ascendancy()))
+        asc_head = tk.Frame(wrap, bg=self.c["panel"])
+        asc_head.grid(row=2, column=0, sticky="ew", padx=8, pady=(6, 2))
+        tk.Label(asc_head, text="⭐ 전직 트리 — 휠 확대 · 드래그 이동",
+                 bg=self.c["panel"], fg=self.c["accent"],
+                 font=(self.family, 9, "bold")).pack(side="left")
+        self.asc_reset_btn = self._button(
+            asc_head, "초기화", self._asc_reset, font_size=8, pad=2)
+        self.asc_reset_btn.pack(side="right", padx=2)
+        self.asc_zoom_in_btn = self._button(
+            asc_head, "＋", lambda: self._asc_zoom_by(1.4), font_size=9, pad=2)
+        self.asc_zoom_in_btn.pack(side="right", padx=1)
+        self.asc_zoom_out_btn = self._button(
+            asc_head, "−", lambda: self._asc_zoom_by(1 / 1.4), font_size=9, pad=2)
+        self.asc_zoom_out_btn.pack(side="right", padx=1)
         self.asc_canvas = tk.Canvas(wrap, bg=self.c["deep"], height=160,
                                     highlightthickness=1,
-                                    highlightbackground=self.c["border"])
-        self.asc_canvas.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 0))
+                                    highlightbackground=self.c["border"],
+                                    cursor="fleur")
+        self.asc_canvas.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 0))
+        self._asc_zoom = 1.0
+        self._asc_cx = self._asc_cy = None
+        self._asc_scale = None
+        self._asc_bounds = None
+        self._asc_drag = None
+        self._asc_view_key = None
+        self.asc_canvas.bind("<ButtonPress-1>",
+                             lambda e: setattr(self, "_asc_drag", (e.x, e.y)))
+        self.asc_canvas.bind("<B1-Motion>", self._asc_drag_move)
+        self.asc_canvas.bind("<ButtonRelease-1>",
+                             lambda e: setattr(self, "_asc_drag", None))
+        self.asc_canvas.bind("<MouseWheel>", self._asc_wheel)
+        self.asc_canvas.bind("<Button-4>", lambda e: self._asc_wheel(e, 1))
+        self.asc_canvas.bind("<Button-5>", lambda e: self._asc_wheel(e, -1))
+        self.asc_canvas.bind("<Double-Button-1>", lambda e: self._asc_reset())
         self.asc_canvas.bind("<Configure>", lambda e: self._draw_ascendancy())
         self.tree_list = tk.Listbox(wrap, height=6, bg=self.c["alt"], fg=self.c["text"],
                                     font=(self.family, 9), relief="flat",
                                     highlightthickness=0, selectbackground=self.c["accent"],
                                     selectforeground=self.c["bg"])
-        self.tree_list.grid(row=3, column=0, sticky="ew", padx=8, pady=(4, 8))
+        self.tree_list.grid(row=4, column=0, sticky="ew", padx=8, pady=(4, 8))
         self.tree_list.bind("<<ListboxSelect>>", self._tree_list_select)
         self.tree_list.bind("<Double-Button-1>", self._tree_toggle_done)
 
@@ -788,6 +832,7 @@ class DuelistHelperApp:
 
     def _tree_fit(self) -> None:
         self._tree_scale = None
+        self._tree_drag = None
         self._draw_tree()
 
     def _tree_focus_next(self) -> None:
@@ -838,13 +883,97 @@ class DuelistHelperApp:
         self._tree_drag = (event.x, event.y)
         self._draw_tree()
 
-    def _tree_wheel(self, event) -> None:
+    def _tree_zoom(self, factor: float, x=None, y=None) -> None:
+        """본 트리 확대/축소. 휠이면 마우스 아래 지점을 붙잡고 확대한다."""
         if self._tree_scale is None:
             self._draw_tree()
+        if not self._tree_scale:
             return
-        factor = 1.2 if event.delta > 0 else 1 / 1.2
-        self._tree_scale = max(0.004, min(0.3, self._tree_scale * factor))
+        old = self._tree_scale
+        new = max(0.004, min(0.3, old * factor))
+        if new == old:
+            return
+        if x is not None and y is not None:
+            canvas = self.tree_canvas
+            width = max(canvas.winfo_width(), 200)
+            height = max(canvas.winfo_height(), 200)
+            self._tree_cx += (x - width / 2) * (1 / old - 1 / new)
+            self._tree_cy += (y - height / 2) * (1 / old - 1 / new)
+        self._tree_scale = new
         self._draw_tree()
+
+    def _tree_wheel(self, event, direction=None) -> str:
+        delta = direction if direction is not None else getattr(event, "delta", 0)
+        if delta:
+            factor = 1.2 if delta > 0 else 1 / 1.2
+            self._tree_zoom(factor, getattr(event, "x", None),
+                            getattr(event, "y", None))
+        return "break"
+
+    # ------------------------------------------------------------ 전직 트리 줌/이동
+    def _asc_reset(self) -> None:
+        self._asc_zoom = 1.0
+        self._asc_cx = self._asc_cy = None
+        self._asc_drag = None
+        self._draw_ascendancy()
+
+    def _asc_clamp_center(self) -> None:
+        if not self._asc_bounds or self._asc_cx is None:
+            return
+        min_x, min_y, max_x, max_y = self._asc_bounds
+        pad_x = max((max_x - min_x) * 0.25, 200)
+        pad_y = max((max_y - min_y) * 0.25, 200)
+        self._asc_cx = max(min_x - pad_x, min(max_x + pad_x, self._asc_cx))
+        self._asc_cy = max(min_y - pad_y, min(max_y + pad_y, self._asc_cy))
+
+    def _asc_zoom_by(self, factor: float, x=None, y=None) -> None:
+        """전직 트리 확대/축소. 1.0 이 전체 보기, 최대 6배까지."""
+        if self._asc_scale is None or self._asc_cx is None:
+            self._draw_ascendancy()
+        if not self._asc_scale or self._asc_cx is None:
+            return
+        old_zoom = self._asc_zoom
+        new_zoom = max(0.6, min(6.0, old_zoom * factor))
+        if new_zoom == old_zoom:
+            return
+        if x is not None and y is not None:
+            canvas = self.asc_canvas
+            width = max(canvas.winfo_width(), 200)
+            height = max(canvas.winfo_height(), 100)
+            old_scale = self._asc_scale
+            new_scale = old_scale * new_zoom / old_zoom
+            self._asc_cx += (x - width / 2) * (1 / old_scale - 1 / new_scale)
+            self._asc_cy += (y - (height / 2 + 4)) * (1 / old_scale - 1 / new_scale)
+        self._asc_zoom = new_zoom
+        self._asc_clamp_center()
+        self._draw_ascendancy()
+
+    def _asc_wheel(self, event, direction=None) -> str:
+        delta = direction if direction is not None else getattr(event, "delta", 0)
+        if delta:
+            factor = 1.25 if delta > 0 else 1 / 1.25
+            self._asc_zoom_by(factor, getattr(event, "x", None),
+                              getattr(event, "y", None))
+        return "break"
+
+    def _asc_drag_move(self, event) -> None:
+        if not self._asc_drag or not self._asc_scale or self._asc_cx is None:
+            return
+        dx = (event.x - self._asc_drag[0]) / self._asc_scale
+        dy = (event.y - self._asc_drag[1]) / self._asc_scale
+        self._asc_cx -= dx
+        self._asc_cy -= dy
+        self._asc_drag = (event.x, event.y)
+        self._asc_clamp_center()
+        self._draw_ascendancy()
+
+    def _canvas_text_halo(self, canvas, x, y, *, text, fill, font,
+                          anchor="center") -> None:
+        """연결선 위에서도 노드 이름이 읽히게 어두운 테두리를 먼저 그린다."""
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            canvas.create_text(x + dx, y + dy, anchor=anchor, text=text,
+                               fill=self.c["deep"], font=font)
+        canvas.create_text(x, y, anchor=anchor, text=text, fill=fill, font=font)
 
     def _draw_tree(self) -> None:
         canvas = getattr(self, "tree_canvas", None)
@@ -898,12 +1027,14 @@ class DuelistHelperApp:
             if na and nb:
                 x1, y1 = px(na[0], na[1])
                 x2, y2 = px(nb[0], nb[1])
-                canvas.create_line(x1, y1, x2, y2, fill="#4FC3F7", width=2)
+                canvas.create_line(x1, y1, x2, y2, fill="#4FC3F7",
+                                   width=3 if scale >= 0.035 else 2)
         start_id = tree_mod.CLASS_START.get(data.build_class(self.build_id))
         if start_id in nodes:
             sx, sy = px(nodes[start_id][0], nodes[start_id][1])
-            canvas.create_text(sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
-                               font=(self.family, 10, "bold"))
+            self._canvas_text_halo(
+                canvas, sx, sy - 16, text="▶ 시작", fill="#4FC3F7",
+                font=(self.family, 11 if scale >= 0.035 else 10, "bold"))
         order = {nid: i for i, nid in enumerate(targets, 1)}
         for nid, node in nodes.items():
             x, y = node[0], node[1]
@@ -915,13 +1046,15 @@ class DuelistHelperApp:
                                    fill="#4FC3F7", outline="")
             if nid in targets:
                 is_done = targets[nid] in done
-                r = 7
+                r = 10 if scale >= 0.07 else 8 if scale >= 0.035 else 7
+                label_size = 12 if scale >= 0.07 else 10 if scale >= 0.035 else 9
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=self.c["good"] if is_done else self.c["accent"], outline="")
-                canvas.create_text(x1, y1 - 14,
-                                   text=f"{order.get(nid, '')}. {targets[nid]}",
-                                   fill=self.c["good"] if is_done else self.c["accent_light"],
-                                   font=(self.family, 9, "bold"))
+                self._canvas_text_halo(
+                    canvas, x1, y1 - r - 8,
+                    text=f"{order.get(nid, '')}. {targets[nid]}",
+                    fill=self.c["good"] if is_done else self.c["accent_light"],
+                    font=(self.family, label_size, "bold"))
             elif node[3]:
                 r = 3 if node[3] == 1 else 5
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
@@ -947,40 +1080,76 @@ class DuelistHelperApp:
                 self.build_id, self.stage_key)
         except Exception:
             return
+        # 다른 전직으로 바꾸면 옛 확대 위치가 엉뚱한 곳을 보므로 전체 보기로 되돌린다.
+        view_key = tree_mod.BUILD_ASCENDANCY.get(self.build_id)
+        if view_key != self._asc_view_key:
+            self._asc_view_key = view_key
+            self._asc_zoom = 1.0
+            self._asc_cx = self._asc_cy = None
+            self._asc_drag = None
         if not asc_ids:
+            canvas.create_text(width / 2, height / 2, text="전직 트리 정보가 없어",
+                               fill=self.c["dim"], font=(self.family, 9))
             return
-        canvas.create_text(8, 8, anchor="nw", text="⭐ 전직 트리",
-                           fill=self.c["accent"], font=(self.family, 10, "bold"))
         xs = [nodes[n][0] for n in asc_ids]
         ys = [nodes[n][1] for n in asc_ids]
-        span_x = max(max(xs) - min(xs), 1)
-        span_y = max(max(ys) - min(ys), 1)
-        scale = min((width - 40) / span_x, (height - 36) / span_y)
-        ox = width / 2 - (min(xs) + max(xs)) / 2 * scale
-        oy = (height + 16) / 2 - (min(ys) + max(ys)) / 2 * scale
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        self._asc_bounds = (min_x, min_y, max_x, max_y)
+        span_x = max(max_x - min_x, 1)
+        span_y = max(max_y - min_y, 1)
+        fit_scale = min((width - 36) / span_x, (height - 28) / span_y)
+        scale = fit_scale * self._asc_zoom
+        self._asc_scale = scale
+        if self._asc_cx is None or self._asc_cy is None:
+            self._asc_cx = (min_x + max_x) / 2
+            self._asc_cy = (min_y + max_y) / 2
+        self._asc_clamp_center()
+        cx, cy = self._asc_cx, self._asc_cy
+        center_x, center_y = width / 2, height / 2 + 4
+
         def apx(nid):
             n = nodes[nid]
-            return ox + n[0] * scale, oy + n[1] * scale
+            return (center_x + (n[0] - cx) * scale,
+                    center_y + (n[1] - cy) * scale)
+
         asc_set = set(asc_ids)
+        zoom = self._asc_zoom
         for nid in asc_ids:
             x1, y1 = apx(nid)
             for other in nodes[nid][4]:
                 if other in asc_set:
                     x2, y2 = apx(other)
                     both = nid in asc_taken and other in asc_taken
-                    canvas.create_line(x1, y1, x2, y2,
-                                       fill=self.c["accent"] if both else self.c["alt"],
-                                       width=2 if both else 1)
+                    canvas.create_line(
+                        x1, y1, x2, y2,
+                        fill=self.c["accent"] if both else self.c["alt"],
+                        width=(3 if zoom >= 2 else 2) if both else (2 if zoom >= 2.5 else 1))
+        # 확대할수록 노드와 글자를 같이 키워 이름이 읽히게 한다.
+        node_factor = min(1.7, 0.85 + 0.25 * zoom)
+        taken_size = 11 if zoom >= 3 else 10 if zoom >= 1.5 else 9
+        other_size = 10 if zoom >= 3 else 9
         for nid in asc_ids:
             x1, y1 = apx(nid)
+            if not (-80 <= x1 <= width + 80 and -40 <= y1 <= height + 40):
+                continue
             taken = nid in asc_taken
-            r = 5 if nodes[nid][3] else 3
+            notable = bool(nodes[nid][3])
+            r = (6 if notable else 3.5) * node_factor
+            fill = (self.c["accent"] if taken
+                    else self.c["soft"] if notable else self.c["border"])
             canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
-                               fill=self.c["accent"] if taken else self.c["border"], outline="")
-            if taken and nodes[nid][3] and nodes[nid][2]:
-                canvas.create_text(x1, y1 - 11, text=nodes[nid][2],
-                                   fill=self.c["accent_light"],
-                                   font=(self.family, 8, "bold"))
+                               fill=fill,
+                               outline=self.c["accent_light"] if taken and notable else "")
+            # 전체 보기에서는 찍은 노드만, 확대하면 안 찍은 큰 노드 이름도 보여준다.
+            if notable and nodes[nid][2] and (taken or zoom >= 1.5):
+                self._canvas_text_halo(
+                    canvas, x1, y1 - r - 7, text=nodes[nid][2],
+                    fill=self.c["accent_light"] if taken else self.c["soft"],
+                    font=(self.family, taken_size if taken else other_size, "bold"))
+        canvas.create_text(width - 8, height - 8, anchor="se",
+                           text=f"{zoom:.1f}×", fill=self.c["dim"],
+                           font=(self.family, 8, "bold"))
 
     # ------------------------------------------------------------------ 캠페인 체크리스트
     def _make_campaign_panel(self, parent) -> None:
