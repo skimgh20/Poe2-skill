@@ -1,10 +1,12 @@
-# PoE2 듀얼리스트 도우미 — Windows EXE 빌드 워크플로
+# PoE2-Helper — Windows EXE 빌드 워크플로
 #
 # 사용법
 #  1) GitHub Actions 는 .github/workflows/ 아래 파일만 실행합니다.
 #     자동 실행을 원하면 이 파일을 .github/workflows/build-exe.yml 로 복사하세요.
 #     (저장소에서는 ci/ 를 원본으로 두고, 필요할 때만 workflows 경로에 사본을 둡니다.)
-#  2) v1.0.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
+#  2) v1.1.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
+#     태그는 poe2_helper/__init__.py 의 __version__ 과 같아야 합니다
+#     (자동 업데이트가 이 태그로 새 버전을 판단하므로 CI 가 검사합니다).
 #  3) Actions 탭에서 수동 실행(workflow_dispatch)하면 아티팩트만 만들어집니다.
 #
 # 참고: 이 저장소에는 requirements.txt/pyproject.toml 이 없어서 setup-python 의
@@ -74,32 +76,36 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "pyinstaller>=6.0" pillow
+
       - name: Make icon
         run: python scripts/make_icon.py
-        
-      - name: Build PoE2-Duelist-Helper.exe
+
+      - name: Build PoE2-Helper.exe
         run: >
           python -m PyInstaller
           --noconfirm --clean
           --onefile
           --windowed
           --noconsole
-          --name PoE2-Duelist-Helper
+          --name PoE2-Helper
           --icon app.ico
+          --add-data "poe2_helper/tree_data.json;poe2_helper"
           main.py
 
       - name: Verify executable
         run: |
-          if (-not (Test-Path "dist/PoE2-Duelist-Helper.exe")) {
-            throw "빌드 결과 dist/PoE2-Duelist-Helper.exe 가 없습니다."
+          if (-not (Test-Path "dist/PoE2-Helper.exe")) {
+            throw "빌드 결과 dist/PoE2-Helper.exe 가 없습니다."
           }
-          Get-Item "dist/PoE2-Duelist-Helper.exe" | Format-List Name, Length, LastWriteTime
+          Get-Item "dist/PoE2-Helper.exe" | Format-List Name, Length, LastWriteTime
+          # 옛 이름(PoE2-Duelist-Helper.exe)으로 업데이트를 찾는 기존 사용자용 복사본
+          Copy-Item "dist/PoE2-Helper.exe" "dist/PoE2-Duelist-Helper.exe"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PoE2-Duelist-Helper-windows
-          path: dist/PoE2-Duelist-Helper.exe
+          name: PoE2-Helper-windows
+          path: dist/PoE2-Helper.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -107,7 +113,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/PoE2-Duelist-Helper.exe
+          files: |
+            dist/PoE2-Helper.exe
+            dist/PoE2-Duelist-Helper.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:
