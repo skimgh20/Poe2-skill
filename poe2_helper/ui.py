@@ -26,7 +26,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from typing import List, Optional, Tuple
 
-from . import campaign, data, trade, tree as tree_mod
+from . import campaign, compare, data, trade, tree as tree_mod
 from . import evaluate as evaluator
 from . import hotkey as hotkeys
 from . import items, present, samples
@@ -127,6 +127,8 @@ class DuelistHelperApp:
         self.mini = False
         self.last_eval: Optional[Evaluation] = None
         self.last_item_text = ""
+        # 현재 착용 장비 (슬롯키 → Ctrl+C 원문). 설정 파일에 저장돼 유지된다.
+        self.current_gear = compare.normalize_gear(self.settings.get("current_gear"))
         # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
         self.eval_on = bool(self.settings.get("eval_on", True))
         # 메뉴 탭 상태 — 예전 guide_open 설정도 이어받는다(접었으면 아이템 화면).
@@ -419,7 +421,7 @@ class DuelistHelperApp:
     def _make_item_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=BG)
         wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=(4, 4))
-        wrap.rowconfigure(1, weight=1)
+        wrap.rowconfigure(2, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.item_panel = wrap          # 감별 OFF 때 grid_remove 로 접는다
 
@@ -447,8 +449,24 @@ class DuelistHelperApp:
         clear = self._button(head, "지우기", self.on_clear, font_size=8)
         clear.grid(row=0, column=5, padx=2)
 
+        # 현재 장비 등록 줄 — 창을 키우지 않고 감정 칸 위 한 줄만 쓴다.
+        gear_row = tk.Frame(wrap, bg=BG)
+        gear_row.grid(row=1, column=0, sticky="ew", pady=(0, 3))
+        gear_row.columnconfigure(0, weight=1)
+        self.gear_label = tk.Label(
+            gear_row, text="", bg=BG, fg=TEXT_SOFT, font=(self.family, 8),
+            anchor="w", justify="left")
+        self.gear_label.grid(row=0, column=0, sticky="ew")
+        register = self._button(gear_row, "📌 현재 장비로 등록",
+                                self.on_register_gear, font_size=8)
+        register.grid(row=0, column=1, padx=2)
+        gear_clear = self._button(gear_row, "등록 지우기",
+                                  self.on_clear_gear, font_size=8)
+        gear_clear.grid(row=0, column=2, padx=2)
+        self._refresh_gear_label()
+
         box = tk.Frame(wrap, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
-        box.grid(row=1, column=0, sticky="nsew", pady=(0, 2))
+        box.grid(row=2, column=0, sticky="nsew", pady=(0, 2))
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         frame, text = self._make_text(box, height=13, font_size=9)
@@ -1148,11 +1166,67 @@ class DuelistHelperApp:
         self._set_status(f"빌드 변경 → {data.get_build(self.build_id)['short']}")
 
     def _render_item_hint(self) -> None:
-        lines = [("h2", "🎯 아이템 감정"),
-                 ("body", present.empty_item_hint().split("\n")[0]),
-                 ("body", present.empty_item_hint().split("\n")[1]),
-                 ("gap", ""),
-                 ("dim", "한글·영문 Ctrl+C 텍스트 지원 · 마법봉·셉터·지팡이·집중구와 소환수·주문 속성도 읽습니다.")]
+        hint = present.empty_item_hint().split("\n")
+        lines = [("h2", "🎯 아이템 감정")]
+        lines += [("body", line) for line in hint]
+        lines += [("gap", ""),
+                  ("dim", f"📌 등록 장비: {compare.gear_summary(self.current_gear)}"),
+                  ("dim", "한글·영문 Ctrl+C 텍스트 지원 · 마법봉·셉터·지팡이·집중구와 소환수·주문 속성도 읽습니다.")]
+        self._render(self.item_text, lines)
+
+    # ------------------------------------------------------------------ 현재 장비 등록/비교
+    def _refresh_gear_label(self) -> None:
+        if hasattr(self, "gear_label"):
+            self.gear_label.configure(
+                text=f"📌 등록 장비: {compare.gear_summary(self.current_gear)}")
+
+    def _save_gear(self) -> None:
+        self.settings["current_gear"] = self.current_gear
+        _save_settings(self.settings)
+        self._refresh_gear_label()
+
+    def on_register_gear(self) -> None:
+        """지금 감정한(또는 클립보드의) 아이템을 현재 착용 장비로 등록한다."""
+        text = self.last_item_text
+        if not text:
+            try:
+                text = self.root.clipboard_get()
+            except tk.TclError:
+                text = ""
+        if not text or not items.looks_like_item(text):
+            self._set_status("먼저 착용 장비를 게임에서 Ctrl+C 해줘. 그다음 이 버튼을 눌러.")
+            return
+        item = items.parse_item(text)
+        if item.slot == "unknown":
+            self._set_status("이건 장비 슬롯을 못 알아봤어. 착용 장비를 Ctrl+C 해줘.")
+            return
+        self.current_gear, key, item = compare.register_gear(self.current_gear, text)
+        self._save_gear()
+        name = item.name or item.base
+        self._set_status(f"📌 {compare.gear_label(key, item)} 등록 완료 · {name} "
+                         "— 이제 새 아이템과 비교해줄게")
+        if self.last_item_text:
+            self.evaluate_text(self.last_item_text, auto=False)
+
+    def on_clear_gear(self) -> None:
+        self.current_gear = {}
+        self._save_gear()
+        self._set_status("등록 장비를 전부 지웠어.")
+        if self.last_item_text:
+            self.evaluate_text(self.last_item_text, auto=False)
+        else:
+            self._render_item_hint()
+
+    def _comparison_for(self, item):
+        return compare.find_comparison(self.current_gear, item)
+
+    def _render_evaluation(self, extra_lines=None) -> None:
+        if not self.last_eval:
+            return
+        lines = present.evaluation_lines(
+            self.last_eval, comparison=self._comparison_for(self.last_eval.item))
+        if extra_lines:
+            lines += extra_lines
         self._render(self.item_text, lines)
 
     # ------------------------------------------------------------------ 아이템 감정
@@ -1188,12 +1262,14 @@ class DuelistHelperApp:
         ev = evaluator.evaluate(item, self.build_id)
         self.last_eval = ev
         self.last_item_text = text
-        self._render(self.item_text, present.evaluation_lines(ev))
+        self._render_evaluation()
         self.item_text.yview_moveto(0.0)
         self._update_mini_label()
         mode = "자동" if auto else "수동"
         ilvl = item.item_level if item.item_level else "-"
-        self._set_status(f"{mode} 감정 · {ev.action} · {item.slot_label} · "
+        comp = self._comparison_for(item)
+        comp_text = f" · {comp.verdict}" if comp and not comp.same_item else ""
+        self._set_status(f"{mode} 감정 · {ev.action}{comp_text} · {item.slot_label} · "
                          f"{item.rarity_label} · ilvl {ilvl} · {ev.verdict}")
 
     def on_price_check(self) -> None:
@@ -1211,9 +1287,8 @@ class DuelistHelperApp:
 
     def _show_price(self, lines, link) -> None:
         if self.last_eval:
-            rendered = present.evaluation_lines(self.last_eval)
-            rendered += [("gap", "")] + [("body", line) for line in lines]
-            self._render(self.item_text, rendered)
+            self._render_evaluation(
+                [("gap", "")] + [("body", line) for line in lines])
         self._trade_link = link
         self._set_status("💰 시세 조회 완료")
 
@@ -1251,7 +1326,8 @@ class DuelistHelperApp:
         except Exception:
             pass
         geometry = self._full_geometry if self.mini else self.root.geometry()
-        _save_settings({
+        # 기존 설정을 통째로 덮지 않는다 — 등록 장비·캠페인·패시브 체크가 날아간다.
+        self.settings.update({
             "class_id": self.class_id,
             "build_id": self.build_id,
             "stage_key": self.stage_key,
@@ -1262,7 +1338,9 @@ class DuelistHelperApp:
             "guide_open": bool(self.guide_open),
             "view_mode": self.view_mode,
             "geometry": geometry,
+            "current_gear": self.current_gear,
         })
+        _save_settings(self.settings)
         self.root.destroy()
 
 

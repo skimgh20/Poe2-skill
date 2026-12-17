@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from . import data
+from .compare import Comparison, gear_label
 from .evaluate import Evaluation
 from .items import Item
 
@@ -137,7 +138,30 @@ def stage_text(build_id: str, stage_key: str) -> str:
     return "\n".join(t for _s, t in stage_lines(build_id, stage_key))
 
 
-def evaluation_lines(ev: Evaluation, limit_matched: int = 6) -> List[Line]:
+def comparison_lines(comp: Optional[Comparison], slot_label: str = "") -> List[Line]:
+    """현재 장비 비교 블록. 확정/임시/버림 바로 아래에 붙는다."""
+    out: List[Line] = [("h3", "⚖️ 지금 낀 장비와 비교")]
+    if comp is None:
+        where = f"{slot_label} " if slot_label else ""
+        out.append(("warn", f"• {where}현재 장비가 등록 안 됐어. 착용 장비를 게임에서 "
+                            "Ctrl+C 한 뒤 '📌 현재 장비로 등록'을 눌러줘."))
+        return out
+    if comp.same_item:
+        out.append(("body_bullet", f"• {comp.verdict} — {comp.reason}"))
+        return out
+    tag = "verdict_good" if comp.verdict.startswith("✅") else (
+        "verdict_bad" if comp.verdict.startswith("❌") else "verdict_mid")
+    cur_name = comp.current.name or comp.current.base or "현재 장비"
+    out.append((tag, comp.verdict))
+    out.append(("body_bullet", f"• {comp.summary}"))
+    out.append(("note", comp.reason))
+    out.append(("dim", f"비교 대상: {gear_label(comp.gear_key, comp.current)} · {cur_name}"))
+    return out
+
+
+def evaluation_lines(ev: Evaluation, limit_matched: int = 6,
+                     comparison: Optional[Comparison] = None,
+                     show_comparison: bool = True) -> List[Line]:
     it = ev.item
     out: List[Line] = []
     out.append(("h2", "🎯 아이템 감정 결과"))
@@ -145,6 +169,8 @@ def evaluation_lines(ev: Evaluation, limit_matched: int = 6) -> List[Line]:
         "verdict_mid" if ev.action.startswith("🟡") else "verdict_bad")
     out.append((action_tag, ev.action))
     out.append(("note", ev.action_reason))
+    if show_comparison:
+        out.extend(comparison_lines(comparison, it.slot_label))
     out.append(("body", it.summary_line()))
     if it.base and it.base != it.name:
         out.append(("dim", f"베이스: {it.base}"))
@@ -204,4 +230,6 @@ def mini_text(build_id: str, stage_key: str, last_verdict: Optional[str] = None)
 
 def empty_item_hint() -> str:
     return ("게임에서 아이템에 마우스를 올리고 Ctrl+C → 여기에 붙여넣기.\n"
-            "또는 '자동 감지'를 켜 두면 클립보드가 바뀔 때 자동으로 감정합니다.")
+            "또는 '자동 감지'를 켜 두면 클립보드가 바뀔 때 자동으로 감정합니다.\n"
+            "착용 장비를 Ctrl+C 한 뒤 '📌 현재 장비로 등록'을 누르면, "
+            "다음부터 새 아이템이 지금 것보다 나은지 같이 알려줍니다.")
