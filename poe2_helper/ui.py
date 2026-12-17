@@ -942,9 +942,14 @@ class DuelistHelperApp:
         done = self._tree_done()
         self.tree_list.delete(0, "end")
         try:
-            _taken, _edges, marks = tree_mod.route(self.build_id, self.stage_key)
+            # 근사 빌드는 목록에 전 구간 목표를 보여주므로 누적 포인트도
+            # 전체 길(act5_6) 기준으로 계산한다. 캔버스 길은 선택 구간까지만.
+            list_stage = (self.stage_key if self.build_id in tree_mod.EXACT_TREES
+                          else data.STAGE_KEYS[-1])
+            _taken, _edges, marks = tree_mod.route(self.build_id, list_stage)
             points = {name: pts for name, _nid, pts in marks}
         except Exception:
+            marks = []
             points = {}
         if self.build_id in tree_mod.EXACT_TREES:
             for i, (name, _nid, pts) in enumerate(marks, 1):
@@ -1115,7 +1120,7 @@ class DuelistHelperApp:
             return
         nodes = tree["nodes"]
         if self._tree_scale is None:
-            min_x, min_y, max_x, max_y = tree["bounds"]
+            min_x, min_y, max_x, max_y = tree_mod.main_bounds()
             self._tree_scale = min(width / (max_x - min_x), height / (max_y - min_y)) * 0.98
             self._tree_cx = (min_x + max_x) / 2
             self._tree_cy = (min_y + max_y) / 2
@@ -1124,7 +1129,14 @@ class DuelistHelperApp:
         def px(x, y):
             return (width / 2 + (x - cx) * scale, height / 2 + (y - cy) * scale)
 
-        targets = {nid: name for name, nid, _s in self._tree_targets()}
+        try:
+            upto = data.STAGE_KEYS.index(self.stage_key)
+        except ValueError:
+            upto = len(data.STAGE_KEYS) - 1
+        targets = {nid: name for name, nid, stage in self._tree_targets()
+                   if data.STAGE_KEYS.index(stage) <= upto}
+        target_order = {nid: i for i, (_name, nid, _s)
+                        in enumerate(self._tree_targets(), 1)}
         if self.build_id in tree_mod.EXACT_TREES:
             try:
                 _t, _e, exact_marks = tree_mod.route(self.build_id, self.stage_key)
@@ -1137,13 +1149,15 @@ class DuelistHelperApp:
         vx = width / 2 / scale + 400
         vy = height / 2 / scale + 400
         for nid, node in nodes.items():
+            if node[5]:
+                continue
             x, y = node[0], node[1]
             if abs(x - cx) > vx or abs(y - cy) > vy:
                 continue
             x1, y1 = px(x, y)
             for other in node[4]:
                 o = nodes.get(other)
-                if o:
+                if o and not o[5]:
                     x2, y2 = px(o[0], o[1])
                     canvas.create_line(x1, y1, x2, y2, fill=self.c["alt"])
         try:
@@ -1160,11 +1174,15 @@ class DuelistHelperApp:
         start_id = tree_mod.CLASS_START.get(data.build_class(self.build_id))
         if start_id in nodes:
             sx, sy = px(nodes[start_id][0], nodes[start_id][1])
+            canvas.create_oval(sx - 6, sy - 6, sx + 6, sy + 6,
+                               fill=self.c["route"], outline="")
             self._canvas_text_halo(
                 canvas, sx, sy - 16, text="▶ 시작", fill=self.c["route"],
                 font=(self.family, 11 if scale >= 0.035 else 10, "bold"))
-        order = {nid: i for i, nid in enumerate(targets, 1)}
+        order = target_order
         for nid, node in nodes.items():
+            if node[5]:
+                continue
             x, y = node[0], node[1]
             if abs(x - cx) > vx or abs(y - cy) > vy:
                 continue
@@ -1209,7 +1227,7 @@ class DuelistHelperApp:
         except Exception:
             return
         # 다른 전직으로 바꾸면 옛 확대 위치가 엉뚱한 곳을 보므로 전체 보기로 되돌린다.
-        view_key = tree_mod.BUILD_ASCENDANCY.get(self.build_id)
+        view_key = tree_mod.build_ascendancy_id(self.build_id, self.stage_key)
         if view_key != self._asc_view_key:
             self._asc_view_key = view_key
             self._asc_zoom = 1.0
@@ -1269,12 +1287,25 @@ class DuelistHelperApp:
             canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                fill=fill,
                                outline=self.c["accent_light"] if taken and notable else "")
-            # 전체 보기에서는 찍은 노드만, 확대하면 안 찍은 큰 노드 이름도 보여준다.
-            if notable and nodes[nid][2] and (taken or zoom >= 1.5):
+            # 전체 보기에서는 찍은 노드만, 확대하면 안 찍은 큰 노드 이름도
+            # 보여준다. 아직 전직 전이라 찍은 노드가 없을 때는 미리보기로
+            # 큰 노드 이름을 전부 보여준다(흰 점만 보이면 뭔지 모른다).
+            if notable and nodes[nid][2] and (taken or zoom >= 1.5
+                                              or not asc_taken):
                 self._canvas_text_halo(
                     canvas, x1, y1 - r - 7, text=nodes[nid][2],
                     fill=self.c["accent_light"] if taken else self.c["soft"],
                     font=(self.family, taken_size if taken else other_size, "bold"))
+        # 전직 시작 노드 이름(예: Titan)도 표시해 방향을 잡게 한다.
+        asc_start = tree_mod.ascendancy_start(view_key)
+        if asc_start in asc_set and nodes[asc_start][2]:
+            sx, sy = apx(asc_start)
+            canvas.create_oval(sx - 5, sy - 5, sx + 5, sy + 5,
+                               fill=self.c["accent"], outline="")
+            self._canvas_text_halo(
+                canvas, sx, sy - 14, text=nodes[asc_start][2],
+                fill=self.c["accent_light"],
+                font=(self.family, 10, "bold"))
         canvas.create_text(width - 8, height - 8, anchor="se",
                            text=f"{zoom:.1f}×", fill=self.c["dim"],
                            font=(self.family, 8, "bold"))

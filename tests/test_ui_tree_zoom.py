@@ -77,6 +77,8 @@ class TreeZoomTest(FakeTkUiTest):
         self.assertEqual(self.app._asc_zoom, 0.6)
 
     def test_asc_labels_expand_when_zoomed(self):
+        # 찍은 전직 노드가 있는 구간에서는 전체 보기에 찍은 이름만 보인다.
+        self.app.stage_key = "act2"
         texts = self._capture_asc_texts()
         self.app._draw_ascendancy()
         fit_texts = set(texts)
@@ -94,6 +96,28 @@ class TreeZoomTest(FakeTkUiTest):
         self.app.build_id = "knight_squire"
         self.app._draw_ascendancy()
         self.assertEqual(self.app._asc_zoom, 1.0)
+
+    def test_asc_view_resets_between_new_builds(self):
+        # 새 직업 빌드는 BUILD_ASCENDANCY에 없어서 예전에는 전직이 바뀌어도
+        # 옛 확대 위치가 남았다. 실제 전직 ID로 판단해야 한다.
+        self.app.build_id = "sunder_titan"
+        self.app._draw_ascendancy()
+        self.app._asc_zoom_by(2.0)
+        self.assertEqual(self.app._asc_zoom, 2.0)
+        self.app.build_id = "shield_wall_warbringer"
+        self.app._draw_ascendancy()
+        self.assertEqual(self.app._asc_zoom, 1.0)
+
+    def test_titan_asc_labels_visible_before_ascendancy(self):
+        # 액트 1(전직 전)에도 타이탄 큰 노드 이름이 보여야 한다.
+        # 흰 점만 보이면 게임 전직 트리와 대조할 수 없다.
+        self.app.build_id = "sunder_titan"
+        self.app.stage_key = "act1"
+        texts = self._capture_asc_texts()
+        self.app._draw_ascendancy()
+        for name in ("Titan", "Earthbreaker", "Hulking Form",
+                     "Ancestral Empowerment"):
+            self.assertIn(name, texts)
 
     # --- 본 트리 ---------------------------------------------------------
     def test_tree_buttons_zoom_and_reset(self):
