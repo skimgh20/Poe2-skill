@@ -2,12 +2,13 @@
 """패시브 트리 데이터 로딩과 빌드 목표 노드 추출.
 
 tree_data.py 는 GGG 공식 poe2-skilltree-export 의 data.json 을
-좌표·이름·연결만 남기고 줄인 것이다.
+좌표·이름·연결·연결선 곡선 중심만 남기고 줄인 것이다.
 """
 from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import zlib
 from typing import Dict, List, Tuple
@@ -26,6 +27,56 @@ def load_tree() -> dict:
     return _cache
 
 
+_arc_cache = None
+
+
+def arc_center(a: str, b: str):
+    """두 노드 사이 연결선이 원호면 그 원의 중심 (x, y), 직선이면 None.
+
+    중심은 공식 데이터의 connections(orbitX/orbitY)와 같은 그룹·같은
+    orbit 클러스터 원호를 scripts/make_tree_data.py 가 미리 계산해
+    tree_data 의 arcs 에 넣어 둔 것이다.
+    """
+    global _arc_cache
+    if _arc_cache is None:
+        _arc_cache = {(str(x), str(y)): (cx, cy)
+                      for x, y, cx, cy in load_tree().get("arcs", [])}
+    return _arc_cache.get(tuple(sorted((a, b), key=int)))
+
+
+def edge_points(a: str, b: str) -> List[Tuple[float, float]]:
+    """연결선을 그릴 점 목록 (트리 좌표). 게임처럼 클러스터 원을 따라 휜다.
+
+    직선 간선은 양 끝점만, 원호 간선은 중심을 기준으로 짧은 쪽
+    호를 따라 중간점을 채운다. 양 끝점은 노드 좌표 그대로라
+    노드 점과 정확히 붙는다.
+    """
+    nodes = load_tree()["nodes"]
+    na, nb = nodes[a], nodes[b]
+    start, end = (na[0], na[1]), (nb[0], nb[1])
+    center = arc_center(a, b)
+    if center is None:
+        return [start, end]
+    cx, cy = center
+    radius = (math.hypot(start[0] - cx, start[1] - cy)
+              + math.hypot(end[0] - cx, end[1] - cy)) / 2
+    if radius <= 0:
+        return [start, end]
+    a1 = math.atan2(start[1] - cy, start[0] - cx)
+    a2 = math.atan2(end[1] - cy, end[0] - cx)
+    sweep = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+    if abs(sweep) < 1e-9:
+        return [start, end]
+    segments = max(2, min(24, math.ceil(abs(math.degrees(sweep)) / 8)))
+    points = [start]
+    for i in range(1, segments):
+        angle = a1 + sweep * i / segments
+        points.append((cx + radius * math.cos(angle),
+                       cy + radius * math.sin(angle)))
+    points.append(end)
+    return points
+
+
 def main_bounds():
     """본 트리(전직 제외) 좌표 범위.
 
@@ -36,6 +87,21 @@ def main_bounds():
     main = [n for n in load_tree()["nodes"].values() if not n[5]]
     return (min(n[0] for n in main), min(n[1] for n in main),
             max(n[0] for n in main), max(n[1] for n in main))
+
+
+def route_bounds(build_id: str, stage_key: str = "act1", pad: float = 900):
+    """선택 구간 길(시작점 포함)이 들어가는 좌표 범위.
+
+    게임에서 패시브 트리를 열면 전체 트리가 아니라 시작 구역이 확대돼
+    보인다. 헬퍼도 처음에는 이 범위로 열어야 게임 화면과 모양을 대조할
+    수 있다. 전체 트리를 한 번에 맞추면 노드가 점으로 뭉개져서
+    시작점부터 모양이 달라 보인다.
+    """
+    taken, _edges, _marks = route(build_id, stage_key)
+    nodes = load_tree()["nodes"]
+    xs = [nodes[n][0] for n in taken]
+    ys = [nodes[n][1] for n in taken]
+    return (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
 
 
 def nodes_by_name() -> Dict[str, List[str]]:

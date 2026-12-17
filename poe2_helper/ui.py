@@ -874,6 +874,8 @@ class DuelistHelperApp:
         self._tree_scale = None
         self._tree_cx = self._tree_cy = 0.0
         self._tree_drag = None
+        self._tree_view_key = None
+        self._tree_fit_all = False
         self.tree_canvas.bind("<ButtonPress-1>",
                               lambda e: setattr(self, "_tree_drag", (e.x, e.y)))
         self.tree_canvas.bind("<B1-Motion>", self._tree_drag_move)
@@ -964,6 +966,9 @@ class DuelistHelperApp:
                 "end", f"{mark} {i}. {name}{pts}  ({data.stage_label(stage)})")
 
     def _tree_fit(self) -> None:
+        # "전체 보기"를 눌렀을 때만 본 트리 전체를 맞춘다.
+        # 처음 열 때와 빌드·구간이 바뀔 때는 시작 구역 길 범위로 연다.
+        self._tree_fit_all = True
         self._tree_scale = None
         self._tree_drag = None
         self._draw_tree()
@@ -1108,6 +1113,13 @@ class DuelistHelperApp:
                                fill=self.c["deep"], font=font)
         canvas.create_text(x, y, anchor=anchor, text=text, fill=fill, font=font)
 
+    def _edge_line(self, canvas, a, b, px, **kwargs) -> None:
+        """노드 사이 연결선을 게임처럼 클러스터 원을 따라 곡선으로 그린다."""
+        coords = []
+        for x, y in tree_mod.edge_points(a, b):
+            coords.extend(px(x, y))
+        canvas.create_line(*coords, **kwargs)
+
     def _draw_tree(self) -> None:
         canvas = getattr(self, "tree_canvas", None)
         if canvas is None or self.view_mode != "tree":
@@ -1119,9 +1131,22 @@ class DuelistHelperApp:
         except Exception:
             return
         nodes = tree["nodes"]
+        # 빌드·구간이 바뀌면 옛 직업 구역을 보던 화면을 버리고
+        # 새 빌드 시작 구역으로 다시 연다. 안 그러면 워리어로 바꿔도
+        # 듀얼리스트 구역이 떠서 시작점부터 모양이 달라 보인다.
+        view_key = (self.build_id, self.stage_key)
+        if view_key != getattr(self, "_tree_view_key", None):
+            self._tree_view_key = view_key
+            self._tree_fit_all = False
+            self._tree_scale = None
         if self._tree_scale is None:
-            min_x, min_y, max_x, max_y = tree_mod.main_bounds()
-            self._tree_scale = min(width / (max_x - min_x), height / (max_y - min_y)) * 0.98
+            if getattr(self, "_tree_fit_all", False):
+                min_x, min_y, max_x, max_y = tree_mod.main_bounds()
+            else:
+                min_x, min_y, max_x, max_y = tree_mod.route_bounds(
+                    self.build_id, self.stage_key)
+            self._tree_scale = min(
+                width / (max_x - min_x), height / (max_y - min_y)) * 0.98
             self._tree_cx = (min_x + max_x) / 2
             self._tree_cy = (min_y + max_y) / 2
         scale, cx, cy = self._tree_scale, self._tree_cx, self._tree_cy
@@ -1145,39 +1170,42 @@ class DuelistHelperApp:
                 pass
         done = self._tree_done()
         canvas.delete("all")
-        # 보이는 영역의 연결선만 그린다
-        vx = width / 2 / scale + 400
-        vy = height / 2 / scale + 400
+        # 보이는 영역의 연결선만 그린다. 곡선이 직선보다 최대 631만큼
+        # 부풀어 오르므로 여유를 그만큼 둔다.
+        vx = width / 2 / scale + 700
+        vy = height / 2 / scale + 700
         for nid, node in nodes.items():
             if node[5]:
                 continue
             x, y = node[0], node[1]
             if abs(x - cx) > vx or abs(y - cy) > vy:
                 continue
-            x1, y1 = px(x, y)
             for other in node[4]:
                 o = nodes.get(other)
                 if o and not o[5]:
-                    x2, y2 = px(o[0], o[1])
-                    canvas.create_line(x1, y1, x2, y2, fill=self.c["alt"])
+                    self._edge_line(canvas, nid, other, px,
+                                    fill=self.c["alt"])
         try:
             route_set, route_edges, _marks = tree_mod.route(self.build_id, self.stage_key)
         except Exception:
             route_set, route_edges = set(), []
         for a, b in route_edges:
-            na, nb = nodes.get(a), nodes.get(b)
-            if na and nb:
-                x1, y1 = px(na[0], na[1])
-                x2, y2 = px(nb[0], nb[1])
-                canvas.create_line(x1, y1, x2, y2, fill=self.c["route"],
-                                   width=3 if scale >= 0.035 else 2)
+            if a in nodes and b in nodes:
+                self._edge_line(canvas, a, b, px, fill=self.c["route"],
+                                width=5 if scale >= 0.07 else 3 if scale >= 0.035 else 2)
         start_id = tree_mod.CLASS_START.get(data.build_class(self.build_id))
         if start_id in nodes:
             sx, sy = px(nodes[start_id][0], nodes[start_id][1])
-            canvas.create_oval(sx - 6, sy - 6, sx + 6, sy + 6,
+            # 게임 시작점은 큰 메달리온이다. 작은 점으로 그리면
+            # 첫 노드 두 개가 어디 붙는지 대조가 안 된다.
+            r = max(8, min(18, scale * 260))
+            canvas.create_oval(sx - r, sy - r, sx + r, sy + r,
+                               fill=self.c["deep"], outline=self.c["route"],
+                               width=3)
+            canvas.create_oval(sx - 4, sy - 4, sx + 4, sy + 4,
                                fill=self.c["route"], outline="")
             self._canvas_text_halo(
-                canvas, sx, sy - 16, text="▶ 시작", fill=self.c["route"],
+                canvas, sx, sy - r - 10, text="▶ 시작", fill=self.c["route"],
                 font=(self.family, 11 if scale >= 0.035 else 10, "bold"))
         order = target_order
         for nid, node in nodes.items():
@@ -1187,12 +1215,15 @@ class DuelistHelperApp:
             if abs(x - cx) > vx or abs(y - cy) > vy:
                 continue
             x1, y1 = px(x, y)
+            # 노드 크기는 확대 배율에 비례시킨다. 고정 작은 점으로 그리면
+            # 확대해도 게임의 큰 노드·클러스터 모양과 대조가 안 된다.
             if nid in route_set and nid not in targets:
-                canvas.create_oval(x1 - 3, y1 - 3, x1 + 3, y1 + 3,
+                r = max(3, min(7, scale * 110))
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=self.c["route"], outline="")
             if nid in targets:
                 is_done = targets[nid] in done
-                r = 10 if scale >= 0.07 else 8 if scale >= 0.035 else 7
+                r = max(7, min(14, scale * 200))
                 label_size = 12 if scale >= 0.07 else 10 if scale >= 0.035 else 9
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=self.c["good"] if is_done else self.c["accent"], outline="")
@@ -1201,12 +1232,19 @@ class DuelistHelperApp:
                     text=f"{order.get(nid, '')}. {targets[nid]}",
                     fill=self.c["good"] if is_done else self.c["accent_light"],
                     font=(self.family, label_size, "bold"))
+            elif node[2].endswith("Mastery"):
+                # 클러스터 중심(마스터리)은 게임처럼 고리로 그려서
+                # 어느 클러스터인지 모양으로 알아볼 수 있게 한다.
+                r = max(3, min(10, scale * 150))
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                                   fill="", outline=self.c["dim"], width=2)
             elif node[3]:
-                r = 3 if node[3] == 1 else 5
+                r = max(3, min(11, scale * (160 if node[3] == 1 else 220)))
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=self.c["dim"], outline="")
             elif scale > 0.02:
-                canvas.create_oval(x1 - 1.5, y1 - 1.5, x1 + 1.5, y1 + 1.5,
+                r = max(1.5, min(6, scale * 90))
+                canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
                                    fill=self.c["border"], outline="")
 
         self._draw_ascendancy()
@@ -1254,21 +1292,22 @@ class DuelistHelperApp:
         cx, cy = self._asc_cx, self._asc_cy
         center_x, center_y = width / 2, height / 2 + 4
 
+        def apx_xy(x, y):
+            return (center_x + (x - cx) * scale,
+                    center_y + (y - cy) * scale)
+
         def apx(nid):
             n = nodes[nid]
-            return (center_x + (n[0] - cx) * scale,
-                    center_y + (n[1] - cy) * scale)
+            return apx_xy(n[0], n[1])
 
         asc_set = set(asc_ids)
         zoom = self._asc_zoom
         for nid in asc_ids:
-            x1, y1 = apx(nid)
             for other in nodes[nid][4]:
                 if other in asc_set:
-                    x2, y2 = apx(other)
                     both = nid in asc_taken and other in asc_taken
-                    canvas.create_line(
-                        x1, y1, x2, y2,
+                    self._edge_line(
+                        canvas, nid, other, apx_xy,
                         fill=self.c["accent"] if both else self.c["alt"],
                         width=(3 if zoom >= 2 else 2) if both else (2 if zoom >= 2.5 else 1))
         # 확대할수록 노드와 글자를 같이 키워 이름이 읽히게 한다.

@@ -121,6 +121,7 @@ class TreeZoomTest(FakeTkUiTest):
 
     # --- 본 트리 ---------------------------------------------------------
     def test_tree_buttons_zoom_and_reset(self):
+        # 처음에는 시작 구역 길이 확대돼 보인다(게임처럼).
         fit_scale = self.app._tree_scale
         self.assertIsNotNone(fit_scale)
         self.app.tree_zoom_in_btn.invoke()
@@ -128,9 +129,20 @@ class TreeZoomTest(FakeTkUiTest):
         self.app.tree_zoom_out_btn.invoke()
         self.assertAlmostEqual(self.app._tree_scale, fit_scale)
         self.app.tree_zoom_in_btn.invoke()
+        # "전체 보기"는 본 트리 전체라 시작 구역보다 훨씬 작게 보인다.
         self.app.tree_reset_btn.invoke()
         self.assertIsNotNone(self.app._tree_scale)
-        self.assertAlmostEqual(self.app._tree_scale, fit_scale)
+        self.assertLess(self.app._tree_scale, fit_scale / 3)
+
+    def test_tree_view_recenters_on_build_change(self):
+        # 빌드를 바꾸면 옛 직업 구역이 아니라 새 빌드 시작 구역으로 연다.
+        self.app.build_id = "sunder_titan"
+        self.app.stage_key = "act1"
+        self.app._draw_tree()
+        # 워리어 시작점(-1271, 733) 근처가 화면 중심이어야 한다.
+        self.assertLess(abs(self.app._tree_cx - (-1271)), 2500)
+        self.assertLess(abs(self.app._tree_cy - 733), 2500)
+        self.assertGreater(self.app._tree_scale, 0.03)
 
     def test_tree_wheel_zooms_toward_cursor(self):
         scale_before = self.app._tree_scale

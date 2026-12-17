@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """패시브 길잡이 검수 — 시작점·구간별 길·전직 시작 노드.
 
-워리어 선더 타이탄 캡처에서 드러난 문제들을 고정한다:
+워리어 산산조각 타이탄 캡처에서 드러난 문제들을 고정한다:
 - 근사 빌드 길이 액트 구간을 무시하고 엔드게임 전체를 그렸다.
 - 최단 길 동률일 때 능력치 이동 노드로 돌아가는 길이 나왔다.
 - 집합 순회 순서 때문에 실행할 때마다 길이 달라졌다.
@@ -29,6 +29,33 @@ class ClassStartTest(unittest.TestCase):
         nodes = tree.load_tree()["nodes"]
         self.assertEqual(tree.CLASS_START["warrior"], "47175")
         self.assertEqual(nodes["47175"][2], "MARAUDER")
+
+    def test_warrior_start_area_matches_official_export(self):
+        # GGG 공식 poe2-skilltree-export 1.0.0 (73854d1) data.json 좌표.
+        # 시작점·첫 노드 두 개·Brutal 위치가 게임과 같은지 고정한다.
+        # 첫 노드: 서쪽 Melee Damage, 남서쪽 Armour.
+        nodes = tree.load_tree()["nodes"]
+        expected = {
+            "47175": (-1271, 733),    # MARAUDER 시작점
+            "3936": (-1526, 733),     # Melee Damage (서쪽)
+            "38646": (-1398, 957),    # Armour (남서쪽)
+            "5710": (-2864, 1160),    # Brutal
+        }
+        for nid, (x, y) in expected.items():
+            self.assertEqual((nodes[nid][0], nodes[nid][1]), (x, y), nid)
+        adj = tree._adjacency()
+        main_next = {o for o in adj["47175"] if not nodes[o][5]}
+        self.assertEqual(main_next, {"3936", "38646"})
+
+    def test_route_bounds_is_start_area_not_whole_tree(self):
+        min_x, min_y, max_x, max_y = tree.route_bounds("sunder_titan", "act1")
+        nodes = tree.load_tree()["nodes"]
+        for nid in ("47175", "5710", "7721"):  # 시작점, Brutal, Relentless
+            self.assertTrue(min_x <= nodes[nid][0] <= max_x, nid)
+            self.assertTrue(min_y <= nodes[nid][1] <= max_y, nid)
+        whole = tree.main_bounds()
+        self.assertLess(max_x - min_x, (whole[2] - whole[0]) / 4)
+        self.assertLess(max_y - min_y, (whole[3] - whole[1]) / 4)
 
 
 class ApproxRouteStageTest(unittest.TestCase):
@@ -58,7 +85,7 @@ class ApproxRouteStageTest(unittest.TestCase):
         self.assertEqual(points["Singular Purpose"], 20)
 
     def test_devastation_is_fissure_notable(self):
-        # 같은 이름이 두 개다. 선더용은 균열(Fissure) 쪽 1155여야 한다.
+        # 같은 이름이 두 개다. 산산조각용은 균열(Fissure) 쪽 1155여야 한다.
         targets = dict((name, nid)
                        for name, nid, _s in tree.target_nodes("sunder_titan"))
         self.assertEqual(targets["Devastation"], "1155")

@@ -56,7 +56,7 @@ class SelectorCollapseTest(FakeTkUiTest):
         self.app.set_selector_collapsed(True)
 
         self.assertEqual(self.app.selector_summary.options["text"],
-                         "🪓 워리어 · 🌋 선더 타이탄 · 액트 1 (초반)")
+                         "🪓 워리어 · 🌋 산산조각 타이탄 · 액트 1 (초반)")
 
     def test_summary_follows_selection_changes(self):
         self.app.build_var.set("sunder_titan")
@@ -69,7 +69,7 @@ class SelectorCollapseTest(FakeTkUiTest):
         self.app.build_var.set("shield_wall_warbringer")
         self.app.on_build_change()
         self.assertEqual(self.app.selector_summary.options["text"],
-                         "🪓 워리어 · 🧱 방패 벽 워브링어 · 액트 2")
+                         "🪓 워리어 · 🧱 방패의 벽 워브링어 · 액트 2")
 
     def test_expand_restores_selector(self):
         self.app.set_selector_collapsed(True)
@@ -104,7 +104,7 @@ class SelectorCollapseTest(FakeTkUiTest):
             self.assertTrue(app2.content_wrap.winfo_ismapped())
             self.assertFalse(app2.item_panel.winfo_ismapped())
             self.assertEqual(app2.selector_summary.options["text"],
-                             "🪓 워리어 · 🌋 선더 타이탄 · 액트 1 (초반)")
+                             "🪓 워리어 · 🌋 산산조각 타이탄 · 액트 1 (초반)")
             self.assertEqual(app2.selector_toggle_btn.options["text"],
                              "▼ 선택 펼치기")
         finally:
