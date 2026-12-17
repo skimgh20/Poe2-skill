@@ -75,7 +75,7 @@ jobs:
       - name: Install PyInstaller
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pyinstaller>=6.0" pillow
+          python -m pip install "pyinstaller>=6.10" pillow
 
       - name: Make icon
         run: python scripts/make_icon.py

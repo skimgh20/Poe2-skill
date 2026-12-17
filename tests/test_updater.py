@@ -292,13 +292,20 @@ class ReplaceTest(unittest.TestCase):
         current = self.write(updater.ASSET_NAME, b"MZold")
         new = self.write(updater.ASSET_NAME + ".update.tmp", b"MZnew!")
         calls = []
+        backup_dir = os.path.join(self.tmp, "backup")
         target = updater.replace_and_restart(
-            new, current_exe=current,
+            new, current_exe=current, backup_dir=backup_dir,
             popen=lambda cmd, **kw: calls.append(cmd))
         self.assertEqual(target, current)
         self.assertEqual(self.read(current), b"MZnew!")
-        # 옛 파일은 .old.exe 로 치워져 있고, 새 파일이 바로 실행됐다.
-        self.assertEqual(self.read(current + ".old.exe"), b"MZold")
+        # 옛 파일은 옆자리 .old.exe 가 아니라 임시 폴더 백업으로 치워져
+        # 바탕화면에 파일이 두 개로 보이지 않는다.
+        self.assertFalse(os.path.exists(current + ".old.exe"))
+        backups = os.listdir(backup_dir)
+        self.assertEqual(len(backups), 1)
+        self.assertTrue(backups[0].startswith(updater.BACKUP_PREFIX))
+        self.assertEqual(self.read(os.path.join(backup_dir, backups[0])),
+                         b"MZold")
         self.assertEqual(calls, [[current]])
         self.assertFalse(os.path.exists(new))
 
@@ -310,13 +317,18 @@ class ReplaceTest(unittest.TestCase):
         canonical = self.write(updater.ASSET_NAME, b"MZ14")
         new = self.write(updater.ASSET_NAME + ".update.tmp", b"MZ15!")
         calls = []
+        backup_dir = os.path.join(self.tmp, "backup")
         target = updater.replace_and_restart(
-            new, current_exe=legacy,
+            new, current_exe=legacy, backup_dir=backup_dir,
             popen=lambda cmd, **kw: calls.append(cmd))
         self.assertEqual(target, canonical)
         self.assertEqual(self.read(canonical), b"MZ15!")
         self.assertFalse(os.path.exists(legacy))
-        self.assertEqual(self.read(legacy + ".old.exe"), b"MZ13")
+        self.assertFalse(os.path.exists(legacy + ".old.exe"))
+        backups = os.listdir(backup_dir)
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(self.read(os.path.join(backup_dir, backups[0])),
+                         b"MZ13")
         self.assertEqual(calls, [[canonical]])
 
     def test_custom_name_replaced_in_place(self):
@@ -464,6 +476,126 @@ class CleanupTest(unittest.TestCase):
         self.assertTrue(os.path.exists(current))
 
 
+    def test_cleanup_numbered_copies_and_leftovers(self):
+        # 실기기 상황: 브라우저 중복 다운로드 "(2)" 복사본과 그 .old 찌꺼기.
+        current = self.write(updater.ASSET_NAME)
+        copies = [self.write("PoE2-Helper (1).exe"),
+                  self.write("PoE2-Helper (2).exe"),
+                  self.write("PoE2-Duelist-Helper (2).exe"),
+                  self.write(updater.LEGACY_ASSET_NAME)]
+        leftovers = [self.write("PoE2-Duelist-Helper (2).exe.old.exe"),
+                     self.write("PoE2-Helper (1).exe.old.exe"),
+                     self.write("PoE2-Helper (2).exe.update.tmp")]
+        keep = [self.write("PoE2-Helper 메모.exe"),
+                self.write("다른파일 (2).exe"),
+                self.write("PoE2-Helper (2).exe.bak")]
+        removed = updater.cleanup_leftovers(current)
+        self.assertTrue(os.path.exists(current))
+        for path in copies + leftovers:
+            self.assertFalse(os.path.exists(path), path)
+            self.assertIn(path, removed)
+        for path in keep:
+            self.assertTrue(os.path.exists(path), path)
+
+    def test_cleanup_from_numbered_copy_keeps_self_and_canonical(self):
+        # "(2)" 복사본으로 실행 중이면 자기 자신과 정식 이름 파일은
+        # 지우지 않고, 다른 복사본·찌꺼기만 정리한다.
+        current = self.write("PoE2-Duelist-Helper (2).exe")
+        canonical = self.write(updater.ASSET_NAME)
+        other = self.write("PoE2-Duelist-Helper (1).exe")
+        leftover = self.write("PoE2-Duelist-Helper (2).exe.old.exe")
+        removed = updater.cleanup_leftovers(current)
+        self.assertTrue(os.path.exists(current))
+        self.assertTrue(os.path.exists(canonical))
+        self.assertFalse(os.path.exists(other))
+        self.assertFalse(os.path.exists(leftover))
+        self.assertNotIn(current, removed)
+        self.assertNotIn(canonical, removed)
+
+    def test_cleanup_gives_up_logs_and_schedules_reboot_delete(self):
+        current = self.write(updater.ASSET_NAME)
+        backup = self.write(updater.ASSET_NAME + ".old.exe")
+        plain_copy = self.write("PoE2-Helper (2).exe")
+        scheduled = []
+        with mock.patch.object(updater.os, "remove",
+                               side_effect=PermissionError(13, "locked")), \
+                mock.patch.object(updater, "_schedule_delete_on_reboot",
+                                  lambda path: scheduled.append(path) or True), \
+                mock.patch.object(updater, "_log") as log:
+            removed = updater.cleanup_leftovers(
+                current, retries=2, delay=0, sleep=lambda s: None)
+        self.assertEqual(removed, [])
+        # .old 찌꺼기만 재부팅 삭제 예약, plain 복사본은 예약하지 않는다
+        # (같은 자리에 새 버전이 들어가면 지워질 수 있어서).
+        self.assertEqual(scheduled, [backup, plain_copy][0:1])
+        messages = " ".join(str(c) for c in log.call_args_list)
+        self.assertIn("cleanup attempt", messages)
+        self.assertIn("locked", messages)
+        self.assertIn("cleanup gave up", messages)
+
+
+class NumberedCopyReplaceTest(unittest.TestCase):
+    """(2) 복사본으로 실행해 업데이트하면 정식 이름 하나로 합쳐진다."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="poe2-numbered-test-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(
+            self.tmp, ignore_errors=True))
+
+    def write(self, name, data=b"MZ"):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return path
+
+    def test_target_path_numbered_copies(self):
+        for name in ("PoE2-Duelist-Helper (2).exe", "PoE2-Helper (1).exe",
+                     updater.LEGACY_ASSET_NAME, updater.ASSET_NAME):
+            self.assertEqual(
+                updater.target_exe_path(os.path.join(self.tmp, name)),
+                os.path.join(self.tmp, updater.ASSET_NAME), name)
+        custom = os.path.join(self.tmp, "내도우미 (2).exe")
+        self.assertEqual(updater.target_exe_path(custom), custom)
+
+    def test_replace_numbered_legacy_leaves_single_file(self):
+        current = self.write("PoE2-Duelist-Helper (2).exe", b"MZold")
+        self.write(updater.ASSET_NAME, b"MZolder-copy")
+        new = self.write("download.tmp", b"MZnew!")
+        backup_dir = os.path.join(self.tmp, "backup")
+        calls = []
+        target = updater.replace_and_restart(
+            new, current_exe=current, backup_dir=backup_dir,
+            popen=lambda cmd, **kw: calls.append(cmd))
+        canonical = os.path.join(self.tmp, updater.ASSET_NAME)
+        self.assertEqual(target, canonical)
+        with open(canonical, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZnew!")
+        # 폴더에는 정식 이름 파일 하나와 백업 폴더만 남는다.
+        self.assertEqual(sorted(os.listdir(self.tmp)),
+                         sorted([updater.ASSET_NAME, "backup"]))
+        self.assertEqual(calls, [[canonical]])
+
+    def test_backup_falls_back_beside_exe_when_temp_unusable(self):
+        # 임시 폴더가 다른 드라이브라 이름 변경이 안 되는 상황.
+        current = self.write(updater.ASSET_NAME, b"MZold")
+        new = self.write("download.tmp", b"MZnew!")
+        real_rename = os.rename
+
+        def cross_device(src, dst):
+            if updater.BACKUP_PREFIX in dst:
+                raise OSError(errno.EXDEV, "cross-device link")
+            return real_rename(src, dst)
+
+        with mock.patch.object(updater.os, "rename", cross_device):
+            target = updater.replace_and_restart(
+                new, current_exe=current,
+                backup_dir=os.path.join(self.tmp, "backup"),
+                popen=lambda cmd, **kw: None)
+        self.assertEqual(target, current)
+        with open(current + ".old.exe", "rb") as fh:
+            self.assertEqual(fh.read(), b"MZold")
+
+
 class LaunchEnvTest(unittest.TestCase):
     def test_launch_resets_pyinstaller_environment(self):
         # _PYI_* 를 상속하면 새 버전이 옛 _MEI 폴더를 공유해
@@ -517,12 +649,10 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(target, canonical)
         with open(canonical, "rb") as fh:
             self.assertEqual(fh.read(), b"MZ99")
-        # 옛 이름 앱 파일과 .tmp 찌꺼기가 남지 않는다.
+        # 옛 이름 앱 파일, .old.exe, .tmp 찌꺼기가 폴더에 남지 않는다.
+        # 백업은 임시 폴더로 치워져 눈에 보이지 않는다.
         self.assertFalse(os.path.exists(exe))
-        self.assertEqual(
-            sorted(os.listdir(tmp)),
-            sorted([updater.ASSET_NAME,
-                    updater.LEGACY_ASSET_NAME + ".old.exe"]))
+        self.assertEqual(os.listdir(tmp), [updater.ASSET_NAME])
         self.assertEqual(calls, [[canonical]])
 
 
@@ -542,6 +672,8 @@ class VersionSourceTest(unittest.TestCase):
             self.assertIn("dist/" + updater.ASSET_NAME, workflow, rel)
             # 옛 이름으로 업데이트를 찾는 기존 사용자용 복사본도 첨부한다.
             self.assertIn("dist/" + updater.LEGACY_ASSET_NAME, workflow, rel)
+            # PYINSTALLER_RESET_ENVIRONMENT 는 6.10+ 에서만 동작한다.
+            self.assertIn("pyinstaller>=6.10", workflow, rel)
 
     def test_updater_stdlib_only(self):
         import ast
@@ -550,7 +682,8 @@ class VersionSourceTest(unittest.TestCase):
             tree = ast.parse(fh.read())
         allowed = {"errno", "json", "os", "re", "shutil", "stat",
                    "subprocess", "threading", "time", "sys", "tempfile",
-                   "urllib", "dataclasses", "typing", "__future__"}
+                   "urllib", "uuid", "ctypes", "dataclasses", "typing",
+                   "__future__"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
