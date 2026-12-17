@@ -822,7 +822,7 @@ CHARGED = {
                         "근접 전투 II (Close Combat II)", "원소 집중 (Elemental Focus)"]),
                 _skill("칼날 도관 (Blade Conduit)", "감전 지대",
                        ["지속시간 연장 II (Prolonged Duration II)"]),
-                _skill("회오리바람 (Cyclone)", "선택 주력",
+                _skill("회오리바람 (Cyclone)", "선택 전환",
                        ["선대의 부름 I (Ancestral Call I)", "빠른 공격 II (Rapid Attacks II)",
                         "근접 전투 II (Close Combat II)"],
                        "감전 지대 위를 지나면 번개 회오리바람. Greentusk 2자루 + Wake of Destruction(감전 지대 장화) + 검투사의 기량 세트가 갖춰진 뒤에만."),

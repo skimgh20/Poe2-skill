@@ -60,6 +60,120 @@ SKILL_LEVEL_GUIDE = {
 }
 
 
+# 빌드·액트 구간별 주력 스킬 — 화면 맨 위에 한 줄로 크게 보여준다.
+# 값: (화면 표시 문구, 스킬 목록에서 ⭐를 붙일 정확한 스킬 이름들)
+# 구간마다 주력이 바뀌는 빌드(아크틱·출혈·나이트·방혈·진 등)는 구간별로 적었다.
+# 무리용과 보스용이 갈리는 빌드는 둘 다 적어 보조 스킬과 헷갈리지 않게 했다.
+# 한글명 미확인(*) 표시는 원본 데이터 표기를 그대로 따른다.
+MAIN_SKILLS = {
+    "arctic_cyclone": {
+        "act1": ("충전 베기 (Charged Slash)", ["충전 베기 (Charged Slash)"]),
+        "act2": ("회오리바람 (Cyclone)", ["회오리바람 (Cyclone)"]),
+        "act3_4": ("아크틱 사이클론 (Arctic Cyclone)", ["아크틱 사이클론 (Arctic Cyclone)"]),
+        "act5_6": ("아크틱 사이클론 (Arctic Cyclone)", ["아크틱 사이클론 (Arctic Cyclone)"]),
+    },
+    "bleed_cyclone": {
+        "act1": ("천공 (Perforate) — 14레벨부터, 그전엔 교전 (Engage)",
+                 ["천공 (Perforate)"]),
+        "act2": ("천공 (Perforate)", ["천공 (Perforate)"]),
+        "act3_4": ("회오리바람 (Cyclone) (보스는 세계절단자 (Worldcutter))",
+                   ["회오리바람 (Cyclone)"]),
+        "act5_6": ("회오리바람 (Cyclone) + 검투사의 기량 (Gladiator's Prowess)",
+                   ["회오리바람 (Cyclone) + 검투사의 기량 (Gladiator's Prowess)"]),
+    },
+    "knight_squire": {
+        "act1": ("충전 베기 (Charged Slash)", ["충전 베기 (Charged Slash)"]),
+        "act2": ("회오리바람 (Cyclone) (본인) + 종자 소환 (Summon Squire) (동반자 딜)",
+                 ["회오리바람 (Cyclone)", "종자 소환 (Summon Squire)"]),
+        "act3_4": ("회오리바람 (Cyclone) + 종자 소환 (Summon Squire)",
+                   ["회오리바람 (Cyclone)", "종자 소환 (Summon Squire)"]),
+        "act5_6": ("종자 소환 (Summon Squire) — 종자가 딜, 본인은 지원",
+                   ["종자 소환 (Summon Squire)"]),
+    },
+    "charged_slash": {
+        "act1": ("충전 베기 (Charged Slash)", ["충전 베기 (Charged Slash)"]),
+        "act2": ("충전 베기 (Charged Slash)", ["충전 베기 (Charged Slash)"]),
+        "act3_4": ("충전 베기 (Charged Slash)", ["충전 베기 (Charged Slash)"]),
+        "act5_6": ("충전 베기 (Charged Slash) (회오리바람은 선택 전환)",
+                   ["충전 베기 (Charged Slash)"]),
+    },
+    "minion_infernalist": {
+        "act1": ("해골 저격수 (Skeletal Sniper)", ["해골 저격수 (Skeletal Sniper)"]),
+        "act2": ("해골 저격수 (Skeletal Sniper)", ["해골 저격수 (Skeletal Sniper)"]),
+        "act3_4": ("해골 저격수 (Skeletal Sniper)", ["해골 저격수 (Skeletal Sniper)"]),
+        "act5_6": ("해골 저격수 (Skeletal Sniper)", ["해골 저격수 (Skeletal Sniper)"]),
+    },
+    "ed_contagion_lich": {
+        "act1": ("전염 (Contagion) (무리) + 정수 흡수 (Essence Drain) (지속 피해), 보스는 뼈 폭풍 (Bonestorm)",
+                 ["전염 (Contagion)", "정수 흡수 (Essence Drain)", "뼈 폭풍 (Bonestorm)"]),
+        "act2": ("정수 흡수 (Essence Drain) + 전염 (Contagion) (확산)",
+                 ["정수 흡수 (Essence Drain)"]),
+        "act3_4": ("정수 흡수 (Essence Drain) + 전염 (Contagion) (확산)",
+                   ["정수 흡수 (Essence Drain)"]),
+        "act5_6": ("정수 흡수 (Essence Drain) — 엔드게임에선 영혼 분리 (Soulrend)로 교체",
+                   ["정수 흡수 (Essence Drain)", "영혼 분리 (Soulrend)"]),
+    },
+    "exsang_bloodmage": {
+        "act1": ("전염 (Contagion) (무리) + 뼈 폭풍 (Bonestorm) (보스) — 방혈 받기 전 임시 주력",
+                 ["전염 (Contagion)", "뼈 폭풍 (Bonestorm)"]),
+        "act2": ("방혈 (Exsanguinate) (무리) + 뼈 폭풍 (Bonestorm) (보스)",
+                 ["방혈 (Exsanguinate)", "뼈 폭풍 (Bonestorm)"]),
+        "act3_4": ("방혈 (Exsanguinate) (무리) + 뼈 폭풍 (Bonestorm) (보스)",
+                   ["방혈 (Exsanguinate)", "뼈 폭풍 (Bonestorm)"]),
+        "act5_6": ("방혈 (Exsanguinate) (무리) + 뼈 폭풍 (Bonestorm) (보스)",
+                   ["방혈 (Exsanguinate)", "뼈 폭풍 (Bonestorm)"]),
+    },
+    "ice_nova_chronomancer": {
+        "act1": ("얼음 신성* (Ice Nova)", ["얼음 신성* (Ice Nova)"]),
+        "act2": ("얼음 신성* (Ice Nova)", ["얼음 신성* (Ice Nova)"]),
+        "act3_4": ("얼음 신성* (Ice Nova)", ["얼음 신성* (Ice Nova)"]),
+        "act5_6": ("얼음 신성* (Ice Nova)", ["얼음 신성* (Ice Nova)"]),
+    },
+    "ember_firestorm_stormweaver": {
+        "act1": ("잿불 연사* (Ember Fusillade) — 액트 1 초반은 번개 화살* (Spark)",
+                 ["잿불 연사* (Ember Fusillade)"]),
+        "act2": ("잿불 연사* (Ember Fusillade)", ["잿불 연사* (Ember Fusillade)"]),
+        "act3_4": ("잿불 연사* (Ember Fusillade) (사냥) + 화염 폭풍* (Firestorm) (보스)",
+                   ["잿불 연사* (Ember Fusillade)", "화염 폭풍* (Firestorm)"]),
+        "act5_6": ("잿불 연사* (Ember Fusillade) (사냥) + 화염 폭풍* (Firestorm) (보스)",
+                   ["잿불 연사* (Ember Fusillade)", "화염 폭풍* (Firestorm)"]),
+    },
+    "spark_comet_stormweaver": {
+        "act1": ("번개 화살* (Spark)", ["번개 화살* (Spark)"]),
+        "act2": ("번개 화살* (Spark) (보스 보조는 잿불 연사* (Ember Fusillade))",
+                 ["번개 화살* (Spark)"]),
+        "act3_4": ("번개 화살* (Spark)", ["번개 화살* (Spark)"]),
+        "act5_6": ("번개 화살* (Spark) (맵) — 후반엔 혜성* (Comet)으로 전환",
+                   ["번개 화살* (Spark)", "혜성* (Comet)"]),
+    },
+    "djinn_varashta": {
+        "act1": ("해골 방화범 (Skeletal Arsonist) + 격노의 유령 (Raging Spirits) — 진 받기 전 임시 주력",
+                 ["해골 방화범 (Skeletal Arsonist)"]),
+        "act2": ("오염된 모래 켈라리* (Kelari, the Tainted Sands)",
+                 ["오염된 모래 켈라리* (Kelari, the Tainted Sands)"]),
+        "act3_4": ("오염된 모래 켈라리* (Kelari, the Tainted Sands) + 불타는 검 루잔* (Ruzhan, the Blazing Sword)",
+                   ["오염된 모래 켈라리* (Kelari, the Tainted Sands)",
+                    "불타는 검 루잔* (Ruzhan, the Blazing Sword)"]),
+        "act5_6": ("오염된 모래 켈라리* (Kelari, the Tainted Sands) + 불타는 검 루잔* (Ruzhan, the Blazing Sword)",
+                   ["오염된 모래 켈라리* (Kelari, the Tainted Sands)",
+                    "불타는 검 루잔* (Ruzhan, the Blazing Sword)"]),
+    },
+}
+
+
+def main_skill(build_id: str, stage_key: str):
+    """(표시 문구, ⭐ 붙일 스킬 이름 목록). 없으면 (None, [])."""
+    entry = MAIN_SKILLS.get(build_id, {}).get(stage_key)
+    if not entry:
+        return None, []
+    return entry[0], list(entry[1])
+
+
+def main_skill_line(build_id: str, stage_key: str) -> Optional[str]:
+    text, _names = main_skill(build_id, stage_key)
+    return f"⭐ 주력 스킬: {text}" if text else None
+
+
 def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     b = data.get_build(build_id)
     st = data.get_stage(build_id, stage_key)
@@ -72,6 +186,9 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
     out.append(("gap", ""))
     out.append(("h2", f"{data.stage_label(stage_key)}  ({st['level']})"))
     out.append(("body", st["headline"]))
+    main_line = main_skill_line(build_id, stage_key)
+    if main_line:
+        out.append(("skill", main_line))
     out.append(("gap", ""))
     out.append(("h3", "🎯 지금 할 것"))
     if st["passives"]:
@@ -82,9 +199,11 @@ def stage_lines(build_id: str, stage_key: str) -> List[Line]:
         out.append(("body_bullet", f"• 장비: {st['gear'][0]}"))
     out.append(("gap", ""))
 
-    out.append(("h3", "주력 스킬 & 보조 젬 (우선순위 순)"))
+    out.append(("h3", "스킬 구성 — ⭐ 주력 스킬, 나머지는 보조·지원 (우선순위 순)"))
+    _main_text, main_names = main_skill(build_id, stage_key)
     for sk in st["skills"]:
-        out.append(("skill", f"• {sk['name']}  —  {sk['role']}"))
+        mark = "⭐" if sk["name"] in main_names else "•"
+        out.append(("skill", f"{mark} {sk['name']}  —  {sk['role']}"))
         if sk["supports"]:
             out.append(("supp", "   보조: " + " → ".join(sk["supports"])))
         if sk.get("note"):

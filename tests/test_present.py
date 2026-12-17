@@ -102,3 +102,80 @@ class EvaluationRenderingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MainSkillTest(unittest.TestCase):
+    """전 빌드·전 구간에 주력 스킬이 한눈에 보여야 한다."""
+
+    def test_every_build_and_stage_has_main_skill_line(self):
+        self.assertEqual(len(data.BUILDS), 11)
+        for b in data.BUILDS:
+            for key in data.STAGE_KEYS:
+                text, names = present.main_skill(b["id"], key)
+                self.assertTrue(text, f"{b['id']}/{key}: 주력 스킬 없음")
+                self.assertTrue(names, f"{b['id']}/{key}: ⭐ 표시 대상 없음")
+                rendered = present.stage_text(b["id"], key)
+                self.assertIn(f"⭐ 주력 스킬: {text}", rendered)
+                # 주력 줄은 스킬 목록보다 위에 있어야 한눈에 보인다.
+                self.assertLess(rendered.index("⭐ 주력 스킬:"),
+                                rendered.index("스킬 구성"))
+
+    def test_main_skill_names_exist_in_stage_skills(self):
+        for b in data.BUILDS:
+            for key in data.STAGE_KEYS:
+                _text, names = present.main_skill(b["id"], key)
+                skill_names = [sk["name"] for sk in b["stages"][key]["skills"]]
+                for name in names:
+                    self.assertIn(name, skill_names,
+                                  f"{b['id']}/{key}: 목록에 없는 주력 {name}")
+
+    def test_star_marks_only_main_skills_in_list(self):
+        for b in data.BUILDS:
+            for key in data.STAGE_KEYS:
+                _text, names = present.main_skill(b["id"], key)
+                lines = present.stage_lines(b["id"], key)
+                starred = [t for _s, t in lines
+                           if t.startswith("⭐ ") and "주력 스킬:" not in t]
+                self.assertEqual(len(starred), len(names),
+                                 f"{b['id']}/{key}: ⭐ 개수 불일치 {starred}")
+                for name in names:
+                    self.assertTrue(any(name in t for t in starred))
+
+    def test_role_saying_main_is_always_starred(self):
+        """역할에 '주력'이라고 적힌 스킬은 반드시 ⭐ 주력으로 표시돼야 한다."""
+        for b in data.BUILDS:
+            for key in data.STAGE_KEYS:
+                _text, names = present.main_skill(b["id"], key)
+                for sk in b["stages"][key]["skills"]:
+                    if "주력" in sk["role"]:
+                        self.assertIn(sk["name"], names,
+                                      f"{b['id']}/{key}: {sk['name']} 역할은 "
+                                      f"'{sk['role']}'인데 ⭐가 없음")
+
+    def test_stage_specific_main_skill_changes(self):
+        # 구간마다 주력이 바뀌는 빌드는 구간별로 다르게 보여야 한다.
+        self.assertIn("충전 베기", present.main_skill_line("arctic_cyclone", "act1"))
+        self.assertIn("아크틱 사이클론",
+                      present.main_skill_line("arctic_cyclone", "act5_6"))
+        self.assertIn("천공", present.main_skill_line("bleed_cyclone", "act1"))
+        self.assertIn("회오리바람", present.main_skill_line("bleed_cyclone", "act5_6"))
+        self.assertIn("종자 소환", present.main_skill_line("knight_squire", "act5_6"))
+        self.assertIn("방혈", present.main_skill_line("exsang_bloodmage", "act2"))
+        self.assertIn("켈라리", present.main_skill_line("djinn_varashta", "act2"))
+        self.assertIn("혜성", present.main_skill_line("spark_comet_stormweaver", "act5_6"))
+
+    def test_unconfirmed_korean_names_keep_star(self):
+        # 한글명 미확인(*) 표시는 주력 줄에서도 유지한다.
+        # (원본 이름에 *가 있는 주력 스킬만 검사한다. 진 액트 1 임시 주력처럼
+        #  한글명이 확인된 스킬은 *가 없는 게 맞다.)
+        checked = 0
+        for b in data.BUILDS:
+            for key in data.STAGE_KEYS:
+                _text, names = present.main_skill(b["id"], key)
+                line = present.main_skill_line(b["id"], key)
+                for name in names:
+                    if "* (" in name:
+                        checked += 1
+                        self.assertIn(name, line,
+                                      f"{b['id']}/{key}: * 표시 사라짐 {name}")
+        self.assertGreater(checked, 0)
