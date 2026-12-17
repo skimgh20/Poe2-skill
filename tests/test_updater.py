@@ -155,49 +155,119 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp), [])
 
 
-class ReplaceScriptTest(unittest.TestCase):
-    def test_script_waits_replaces_restarts(self):
-        script = updater.build_replace_script(pid=1234)
-        self.assertIn('set "PID=1234"', script)
-        self.assertIn("tasklist", script)
-        self.assertIn('move /y "%NEW%" "%CURRENT%"', script)
-        self.assertIn('start "" /D "%DIR%" "%CURRENT%"', script)
+class ReplaceTest(unittest.TestCase):
+    """이름 변경 방식 교체 — 배치 파일 없이 바로 교체·재실행한다."""
 
-    def test_script_wait_is_bounded_and_logged(self):
-        # PID 숫자가 다른 프로세스 번호와 겹쳐도 영원히 기다리면 안 된다.
-        script = updater.build_replace_script(pid=1)
-        self.assertIn("if %WAITED% GEQ 60", script)
-        self.assertIn("if %TRIES% GEQ 60", script)
-        self.assertIn('>> "%LOG%"', script)
-        self.assertIn("replace FAILED", script)
-        # timeout 은 콘솔 없는 분리 프로세스에서 실패할 수 있어 ping 을 쓴다.
-        self.assertNotIn("timeout /t", script)
-        self.assertIn("ping -n 2", script)
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="poe2-replace-test-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(
+            self.tmp, ignore_errors=True))
 
-    def test_paths_passed_via_environment_not_embedded(self):
-        # 한글·공백·% 경로는 배치에 직접 적지 않고 환경변수로 넘긴다.
-        script = updater.build_replace_script(pid=1)
-        self.assertIn('set "CURRENT=%POE2_UPDATE_CURRENT%"', script)
-        script.encode("ascii")  # 배치 내용은 ASCII 뿐이어야 한다
+    def write(self, name, data):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return path
+
+    def read(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def test_replace_current_path_and_restart(self):
+        current = self.write(updater.ASSET_NAME, b"MZold")
+        new = self.write(updater.ASSET_NAME + ".update.tmp", b"MZnew!")
         calls = []
-        bat = updater.launch_replacer(
-            r"C:\100% 한글\new.exe", current_exe=r"C:\100% 한글\app.exe",
-            pid=42, popen=lambda cmd, **kw: calls.append((cmd, kw)))
-        self.addCleanup(lambda: os.path.exists(bat) and os.remove(bat))
-        env = calls[0][1]["env"]
-        self.assertEqual(env["POE2_UPDATE_CURRENT"], r"C:\100% 한글\app.exe")
-        self.assertEqual(env["POE2_UPDATE_NEW"], r"C:\100% 한글\new.exe")
-        self.assertTrue(env["POE2_UPDATE_LOG"].endswith("poe2-update.log"))
-
-    def test_launch_replacer_writes_and_runs_bat(self):
-        calls = []
-        bat = updater.launch_replacer(
-            r"C:\x\new.exe", current_exe=r"C:\x\app.exe", pid=42,
+        target = updater.replace_and_restart(
+            new, current_exe=current,
             popen=lambda cmd, **kw: calls.append(cmd))
-        self.addCleanup(lambda: os.path.exists(bat) and os.remove(bat))
-        self.assertEqual(calls[0][:2], ["cmd", "/c"])
-        with open(bat, encoding="ascii") as fh:
-            self.assertIn('set "PID=42"', fh.read())
+        self.assertEqual(target, current)
+        self.assertEqual(self.read(current), b"MZnew!")
+        # 옛 파일은 .old.exe 로 치워져 있고, 새 파일이 바로 실행됐다.
+        self.assertEqual(self.read(current + ".old.exe"), b"MZold")
+        self.assertEqual(calls, [[current]])
+        self.assertFalse(os.path.exists(new))
+
+    def test_legacy_name_moves_to_new_name_without_duplicate(self):
+        # 바탕화면에 옛 이름(1.3)과 새 이름(1.4)이 같이 있던 상황 재현:
+        # 옛 이름으로 실행해 업데이트하면 새 이름 자리에 들어가고,
+        # 옛 이름 파일은 .old.exe 로만 남아 앱 파일이 두 개가 안 된다.
+        legacy = self.write(updater.LEGACY_ASSET_NAME, b"MZ13")
+        canonical = self.write(updater.ASSET_NAME, b"MZ14")
+        new = self.write(updater.ASSET_NAME + ".update.tmp", b"MZ15!")
+        calls = []
+        target = updater.replace_and_restart(
+            new, current_exe=legacy,
+            popen=lambda cmd, **kw: calls.append(cmd))
+        self.assertEqual(target, canonical)
+        self.assertEqual(self.read(canonical), b"MZ15!")
+        self.assertFalse(os.path.exists(legacy))
+        self.assertEqual(self.read(legacy + ".old.exe"), b"MZ13")
+        self.assertEqual(calls, [[canonical]])
+
+    def test_custom_name_replaced_in_place(self):
+        current = self.write("내도우미.exe", b"MZold")
+        new = self.write("tmp.tmp", b"MZnew")
+        target = updater.replace_and_restart(
+            new, current_exe=current, popen=lambda cmd, **kw: None)
+        self.assertEqual(target, current)
+        self.assertEqual(self.read(current), b"MZnew")
+
+    def test_launch_failure_rolls_back(self):
+        current = self.write(updater.ASSET_NAME, b"MZold")
+        new = self.write("tmp.tmp", b"MZnew")
+
+        def boom(cmd, **kw):
+            raise OSError("cannot start")
+
+        with self.assertRaises(updater.UpdateError):
+            updater.replace_and_restart(new, current_exe=current, popen=boom)
+        # 옛 파일이 원래 자리로 돌아와 있어야 한다.
+        self.assertEqual(self.read(current), b"MZold")
+        self.assertFalse(os.path.exists(current + ".old.exe"))
+
+    def test_target_path(self):
+        legacy = os.path.join(self.tmp, updater.LEGACY_ASSET_NAME)
+        self.assertEqual(updater.target_exe_path(legacy),
+                         os.path.join(self.tmp, updater.ASSET_NAME))
+        custom = os.path.join(self.tmp, "x.exe")
+        self.assertEqual(updater.target_exe_path(custom), custom)
+
+
+class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="poe2-cleanup-test-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(
+            self.tmp, ignore_errors=True))
+
+    def write(self, name):
+        path = os.path.join(self.tmp, name)
+        with open(path, "wb") as fh:
+            fh.write(b"MZ")
+        return path
+
+    def test_cleanup_removes_leftovers_and_legacy_copy(self):
+        current = self.write(updater.ASSET_NAME)
+        legacy = self.write(updater.LEGACY_ASSET_NAME)
+        leftovers = [self.write(updater.ASSET_NAME + ".old.exe"),
+                     self.write(updater.LEGACY_ASSET_NAME + ".old.exe"),
+                     self.write(updater.ASSET_NAME + ".update.exe"),
+                     self.write(updater.ASSET_NAME + ".update.tmp")]
+        keep = self.write("다른파일.exe")
+        removed = updater.cleanup_leftovers(current)
+        self.assertTrue(os.path.exists(current))
+        self.assertTrue(os.path.exists(keep))
+        self.assertFalse(os.path.exists(legacy))
+        for path in leftovers:
+            self.assertFalse(os.path.exists(path), path)
+        self.assertEqual(len(removed), 5)
+
+    def test_cleanup_from_legacy_keeps_legacy(self):
+        # 옛 이름으로 실행 중이면 자기 자신을 지우면 안 된다.
+        legacy = self.write(updater.LEGACY_ASSET_NAME)
+        canonical = self.write(updater.ASSET_NAME)
+        updater.cleanup_leftovers(legacy)
+        self.assertTrue(os.path.exists(legacy))
+        self.assertTrue(os.path.exists(canonical))
 
 
 class ApplyTest(unittest.TestCase):
@@ -212,25 +282,34 @@ class ApplyTest(unittest.TestCase):
             updater.apply_update(release)
         self.assertIn("EXE", str(ctx.exception))
 
-    def test_apply_downloads_beside_exe_and_launches(self):
+    def test_apply_replaces_legacy_and_restarts_new_name(self):
         tmp = tempfile.mkdtemp(prefix="poe2-apply-test-")
         self.addCleanup(lambda: __import__("shutil").rmtree(
             tmp, ignore_errors=True))
-        exe = os.path.join(tmp, updater.ASSET_NAME)
+        exe = os.path.join(tmp, updater.LEGACY_ASSET_NAME)
+        with open(exe, "wb") as fh:
+            fh.write(b"MZ13")
         release = updater.ReleaseInfo(
             tag="v9.9.9", version="9.9.9",
             asset_url="https://github.com/skimgh20/Poe2-skill/releases/"
                       "download/v9.9.9/PoE2-Helper.exe",
             asset_size=4)
         calls = []
-        bat = updater.apply_update(
+        target = updater.apply_update(
             release, exe_path=exe,
-            opener=lambda req, timeout=None: FakeResponse(b"MZ12"),
+            opener=lambda req, timeout=None: FakeResponse(b"MZ99"),
             popen=lambda cmd, **kw: calls.append(cmd))
-        self.addCleanup(lambda: os.path.exists(bat) and os.remove(bat))
-        # 새 파일은 지금 EXE 옆에 받아져 교체 대기 상태다.
-        self.assertTrue(os.path.exists(exe + ".update.exe"))
-        self.assertEqual(calls[0][:2], ["cmd", "/c"])
+        canonical = os.path.join(tmp, updater.ASSET_NAME)
+        self.assertEqual(target, canonical)
+        with open(canonical, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZ99")
+        # 옛 이름 앱 파일과 .tmp 찌꺼기가 남지 않는다.
+        self.assertFalse(os.path.exists(exe))
+        self.assertEqual(
+            sorted(os.listdir(tmp)),
+            sorted([updater.ASSET_NAME,
+                    updater.LEGACY_ASSET_NAME + ".old.exe"]))
+        self.assertEqual(calls, [[canonical]])
 
 
 class VersionSourceTest(unittest.TestCase):

@@ -184,6 +184,11 @@ class DuelistHelperApp:
         self._render_item_hint()
         self._poll_clipboard()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        # 업데이트 찌꺼기(.old.exe 등)와 옛 이름 복사본 정리 — 실패해도 조용히 넘어간다.
+        try:
+            updater.cleanup_leftovers()
+        except Exception:
+            pass
         # 시작 직후 백그라운드로 새 버전만 확인한다(실패해도 조용히 넘어감).
         try:
             self.root.after(1500, lambda: self._check_update(manual=False))
@@ -1813,7 +1818,7 @@ class DuelistHelperApp:
                 except Exception:
                     self._update_busy = False
                 return
-            # 교체 배치가 떠 있다 — 설정을 저장하고 종료하면 새 버전으로 다시 뜬다.
+            # 새 버전이 이미 실행됐다 — 설정을 저장하고 이 앱은 종료한다.
             try:
                 self.root.after(0, self._restart_for_update)
             except Exception:
@@ -1835,7 +1840,7 @@ class DuelistHelperApp:
 
     def _restart_for_update(self) -> None:
         self._set_status("⬆ 업데이트 적용 중 — 잠시 뒤 새 버전으로 다시 켜져")
-        # 창을 닫아도 프로세스가 안 죽으면 교체 배치가 영원히 기다린다.
+        # 창을 닫아도 프로세스가 안 죽으면 옛 버전이 계속 떠 있게 된다.
         # 설정 저장(on_close) 뒤에는 강제 종료 타이머로 확실히 끝낸다.
         try:
             timer = threading.Timer(2.0, lambda: os._exit(0))

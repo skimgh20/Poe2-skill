@@ -8,9 +8,12 @@
 2. 릴리스 태그(``v1.2.0``)가 지금 버전(``poe2_helper.__version__``)보다
    높으면 화면에 알린다.
 3. 버튼을 누르면 릴리스에 첨부된 ``PoE2-Helper.exe`` 를
-   지금 EXE 옆에 임시 파일로 받고, 종료 후 교체·재시작하는 배치 파일을
-   띄운 뒤 앱을 종료한다. 실행 중인 EXE 는 윈도우에서 덮어쓸 수 없어서
-   이 방식을 쓴다.
+   지금 EXE 옆에 임시 파일(.tmp)로 받고, 실행 중인 EXE 를
+   ``.old.exe`` 로 이름 바꾼 뒤(윈도우는 실행 중 파일도 이름 변경은
+   허용한다) 새 파일을 그 자리에 넣고 바로 다시 실행한다.
+   옛 이름(PoE2-Duelist-Helper.exe)으로 실행 중이면 새 이름 자리에
+   넣어서 파일이 두 개로 남지 않게 하고, 남은 옛 파일은 다음 시작 때
+   정리한다. 배치 파일 방식은 실기기에서 재시작이 안 돼서 버렸다.
 
 설정은 ``%APPDATA%\\PoE2Helper\\settings.json`` 에 따로 저장되므로
 EXE 를 교체해도 등록 장비·캠페인 체크가 그대로 남는다.
@@ -28,7 +31,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -193,7 +195,7 @@ def current_exe_path() -> str:
 
 def download_update(release: ReleaseInfo, dest_dir: str, opener=None,
                     progress: Optional[Callable[[int, int], None]] = None,
-                    timeout: float = 60.0) -> str:
+                    timeout: float = 60.0, dest_name: str = "") -> str:
     """새 EXE 를 dest_dir 에 임시 파일로 받고 경로를 돌려준다.
 
     받은 크기가 릴리스 정보와 다르거나 EXE 형식이 아니면 지우고 실패한다.
@@ -201,7 +203,8 @@ def download_update(release: ReleaseInfo, dest_dir: str, opener=None,
     if not _is_allowed_url(release.asset_url):
         raise UpdateError("다운로드 주소가 이상해서 중단했어.")
     os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, ASSET_NAME + ".update.exe")
+    # .tmp 로 받아 둬야 교체 실패 시 바탕화면에 앱처럼 보이는 파일이 안 남는다.
+    dest = os.path.join(dest_dir, dest_name or (ASSET_NAME + ".update.tmp"))
     request = urllib.request.Request(release.asset_url, headers=HEADERS)
     open_url = opener or urllib.request.urlopen
     received = 0
@@ -248,137 +251,154 @@ def _remove_quietly(path: str) -> None:
         pass
 
 
-def build_replace_script(current_exe: str = "", new_exe: str = "",
-                         pid: int = 0) -> str:
-    """앱 종료를 기다렸다가 EXE 를 교체하고 다시 실행하는 배치 내용.
-
-    경로는 배치 파일에 직접 적지 않고 환경변수로 넘긴다. 한글·공백·% 가
-    든 경로도 인코딩 문제 없이 그대로 전달되기 때문이다.
-    PID 대기는 최대 60초까지만 한다. tasklist 출력에서 PID 숫자가 다른
-    프로세스 번호의 일부와 겹치면 영원히 기다릴 수 있어서다. 그 뒤에는
-    move 재시도가 파일 잠금 해제를 기다린다.
-    모든 단계는 로그 파일(POE2_UPDATE_LOG)에 남긴다.
-    """
-    return (
-        "@echo off\r\n"
-        "setlocal\r\n"
-        'set "CURRENT=%POE2_UPDATE_CURRENT%"\r\n'
-        'set "NEW=%POE2_UPDATE_NEW%"\r\n'
-        'set "DIR=%POE2_UPDATE_DIR%"\r\n'
-        'set "LOG=%POE2_UPDATE_LOG%"\r\n'
-        f'set "PID={int(pid)}"\r\n'
-        'echo [%DATE% %TIME%] update start pid=%PID% >> "%LOG%"\r\n'
-        'echo current="%CURRENT%" new="%NEW%" >> "%LOG%"\r\n'
-        "set /a WAITED=0\r\n"
-        ":wait_exit\r\n"
-        'tasklist /FI "PID eq %PID%" /NH 2>nul | find "%PID%" >nul\r\n'
-        "if errorlevel 1 goto replace_init\r\n"
-        "set /a WAITED+=1\r\n"
-        "if %WAITED% GEQ 60 goto replace_init\r\n"
-        "ping -n 2 127.0.0.1 >nul\r\n"
-        "goto wait_exit\r\n"
-        ":replace_init\r\n"
-        'echo [%DATE% %TIME%] waited %WAITED%s, replacing >> "%LOG%"\r\n'
-        "set /a TRIES=0\r\n"
-        ":replace\r\n"
-        'move /y "%NEW%" "%CURRENT%" >> "%LOG%" 2>&1\r\n'
-        "if not errorlevel 1 goto replaced\r\n"
-        "set /a TRIES+=1\r\n"
-        "if %TRIES% GEQ 60 goto failed\r\n"
-        "ping -n 2 127.0.0.1 >nul\r\n"
-        "goto replace\r\n"
-        ":replaced\r\n"
-        'echo [%DATE% %TIME%] replaced ok, restarting >> "%LOG%"\r\n'
-        'start "" /D "%DIR%" "%CURRENT%"\r\n'
-        'echo start errorlevel=%ERRORLEVEL% >> "%LOG%"\r\n'
-        'del "%~f0" >nul 2>&1\r\n'
-        "exit /b 0\r\n"
-        ":failed\r\n"
-        'echo [%DATE% %TIME%] replace FAILED after %TRIES% tries, '
-        'starting old exe >> "%LOG%"\r\n'
-        'start "" /D "%DIR%" "%CURRENT%"\r\n'
-        'echo start errorlevel=%ERRORLEVEL% >> "%LOG%"\r\n'
-        "exit /b 1\r\n"
-    )
-
-
 def update_log_path() -> str:
     return os.path.join(tempfile.gettempdir(), "poe2-update.log")
 
 
-def launch_replacer(new_exe: str, current_exe: Optional[str] = None,
-                    pid: Optional[int] = None, popen=None) -> str:
-    """교체 배치 파일을 임시 폴더에 쓰고 띄운다. 배치 경로를 돌려준다."""
-    current = current_exe or current_exe_path()
-    script = build_replace_script(pid=pid or os.getpid())
-    fd, bat_path = tempfile.mkstemp(prefix="poe2-update-", suffix=".bat")
+def _log(message: str) -> None:
+    """교체 과정을 로그에 남긴다. 실패해도 업데이트를 막지 않는다."""
     try:
-        # 배치 내용은 ASCII 뿐이라 인코딩 문제가 없다(경로는 환경변수).
-        with os.fdopen(fd, "w", encoding="ascii", newline="") as fh:
-            fh.write(script)
-    except OSError as exc:
-        _remove_quietly(bat_path)
-        raise UpdateError("업데이트 준비에 실패했어. 다시 눌러줘.") from exc
-    env = dict(os.environ)
-    env["POE2_UPDATE_CURRENT"] = current
-    env["POE2_UPDATE_NEW"] = new_exe
-    env["POE2_UPDATE_DIR"] = os.path.dirname(os.path.abspath(current)) or "."
-    env["POE2_UPDATE_LOG"] = update_log_path()
+        with open(update_log_path(), "a", encoding="utf-8") as fh:
+            fh.write(message + "\n")
+    except OSError:
+        pass
+
+
+def target_exe_path(current_exe: str) -> str:
+    """새 버전이 들어갈 자리.
+
+    옛 이름으로 실행 중이면 새 이름 자리로 옮겨 파일이 두 개로 남지
+    않게 한다. 그 외 이름(사용자가 바꾼 이름 등)은 그 자리를 그대로
+    교체한다.
+    """
+    current = os.path.abspath(current_exe)
+    if os.path.basename(current).lower() == LEGACY_ASSET_NAME.lower():
+        return os.path.join(os.path.dirname(current), ASSET_NAME)
+    return current
+
+
+def _launch(exe_path: str, popen=None) -> None:
     run = popen or subprocess.Popen
-    kwargs = {"env": env, "stdin": subprocess.DEVNULL,
-              "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    kwargs = {"cwd": os.path.dirname(os.path.abspath(exe_path)) or ".",
+              "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL, "close_fds": True}
     if os.name == "nt":
-        # CREATE_NO_WINDOW 와 DETACHED_PROCESS 를 같이 주면 윈도우가
-        # 프로세스 생성을 거부할 수 있어 DETACHED 쪽만 쓴다.
-        # 부모(앱)가 종료해도 배치가 같이 죽지 않게 분리한다.
+        # 부모(옛 앱)가 종료해도 새 앱이 같이 죽지 않게 분리한다.
         kwargs["creationflags"] = (
             getattr(subprocess, "DETACHED_PROCESS", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    log_before = _file_size(env["POE2_UPDATE_LOG"])
+    run([exe_path], **kwargs)
+
+
+def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
+                        popen=None) -> str:
+    """새 파일을 제자리에 넣고 바로 다시 실행한다. 들어간 경로를 돌려준다.
+
+    실행 중인 EXE 는 덮어쓸 수 없지만 이름 변경은 된다. 그래서
+    지금 파일 → ``.old.exe`` 로 치우고, 새 파일 → 제자리로 넣은 뒤
+    새 파일을 실행한다. 중간에 실패하면 원래대로 되돌린다.
+    ``.old.exe`` 는 다음 시작 때 cleanup_leftovers 가 지운다.
+    """
+    current = os.path.abspath(current_exe or current_exe_path())
+    target = target_exe_path(current)
+    backup = current + ".old.exe"
+    _log(f"replace start current={current} target={target} new={new_exe}")
+    _remove_quietly(backup)
     try:
-        proc = run(["cmd", "/c", bat_path], close_fds=True, **kwargs)
+        os.rename(current, backup)
+    except OSError as exc:
+        _log(f"rename current failed: {exc!r}")
+        raise UpdateError(
+            "지금 파일을 치울 수 없어서 업데이트를 중단했어. "
+            f"(로그: {update_log_path()})") from exc
+    try:
+        # 제자리에 옛 복사본이 있어도 덮어쓴다(파일 두 개 방지).
+        os.replace(new_exe, target)
+    except OSError as exc:
+        _log(f"move new failed: {exc!r}")
+        try:
+            os.rename(backup, current)
+        except OSError as rollback_exc:
+            _log(f"rollback failed: {rollback_exc!r}")
+        raise UpdateError(
+            "새 파일을 제자리에 넣을 수 없어서 업데이트를 중단했어. "
+            f"(로그: {update_log_path()})") from exc
+    _log("replaced ok, launching new exe")
+    try:
+        _launch(target, popen=popen)
     except Exception as exc:
-        _remove_quietly(bat_path)
-        raise UpdateError("업데이트 실행에 실패했어. 다시 눌러줘.") from exc
-    if popen is None:
-        # 배치가 실제로 시작됐는지 로그 첫 줄로 확인한다. 안 떴으면
-        # 앱을 종료시키지 않고 실패로 알린다.
-        for _ in range(20):
-            if _file_size(env["POE2_UPDATE_LOG"]) > log_before:
-                break
-            if proc is not None and proc.poll() is not None:
-                break
-            time.sleep(0.1)
-        if _file_size(env["POE2_UPDATE_LOG"]) <= log_before:
-            _remove_quietly(bat_path)
-            raise UpdateError(
-                "업데이트 실행에 실패했어. 다시 눌러줘. "
-                f"(로그: {env['POE2_UPDATE_LOG']})")
-    return bat_path
+        _log(f"launch failed: {exc!r}")
+        # 새 파일이 안 뜨면 옛 파일로 되돌리고 지금 앱은 계속 쓴다.
+        _remove_quietly(target)
+        try:
+            os.rename(backup, current)
+        except OSError as rollback_exc:
+            _log(f"rollback failed: {rollback_exc!r}")
+        raise UpdateError(
+            "새 버전을 실행할 수 없어서 업데이트를 중단했어. "
+            f"(로그: {update_log_path()})") from exc
+    _log("launched ok")
+    return target
 
 
-def _file_size(path: str) -> int:
-    try:
-        return os.path.getsize(path)
-    except OSError:
-        return 0
+def cleanup_leftovers(exe_path: Optional[str] = None) -> list:
+    """업데이트 찌꺼기와 옛 이름 복사본을 정리한다. 지운 경로 목록 반환.
+
+    - ``.old.exe`` / ``.update.exe`` / ``.update.tmp`` 찌꺼기
+    - 새 이름으로 실행 중일 때 옆에 남은 옛 이름 파일
+      (같은 폴더의 정확한 옛 이름만. 다른 파일은 건드리지 않는다)
+    실행 중인 파일은 지우지 않고, 실패하면 조용히 다음 시작에 다시 시도한다.
+    """
+    if exe_path is None:
+        if not is_frozen():
+            return []
+        exe_path = current_exe_path()
+    current = os.path.abspath(exe_path)
+    folder = os.path.dirname(current)
+    names = [ASSET_NAME + ".old.exe", LEGACY_ASSET_NAME + ".old.exe",
+             ASSET_NAME + ".update.exe", LEGACY_ASSET_NAME + ".update.exe",
+             ASSET_NAME + ".update.tmp", LEGACY_ASSET_NAME + ".update.tmp",
+             os.path.basename(current) + ".old.exe",
+             os.path.basename(current) + ".update.tmp"]
+    if os.path.basename(current).lower() == ASSET_NAME.lower():
+        names.append(LEGACY_ASSET_NAME)
+    removed = []
+    for name in dict.fromkeys(names):
+        path = os.path.join(folder, name)
+        if os.path.abspath(path).lower() == current.lower():
+            continue
+        try:
+            os.remove(path)
+            removed.append(path)
+            _log(f"cleanup removed {path}")
+        except OSError:
+            pass
+    return removed
 
 
 def apply_update(release: ReleaseInfo, opener=None,
                  progress: Optional[Callable[[int, int], None]] = None,
                  exe_path: Optional[str] = None, popen=None) -> str:
-    """새 EXE 를 받아 교체 배치를 띄운다. 호출한 쪽은 바로 종료해야 한다."""
+    """새 EXE 를 받아 제자리에 넣고 다시 실행한다.
+
+    호출한 쪽은 바로 종료해야 한다(새 버전이 이미 떠 있다).
+    새 버전이 들어간 경로를 돌려준다.
+    """
     if exe_path is None:
         if not is_frozen():
             raise UpdateError(
                 "자동 업데이트는 EXE 로 실행할 때만 돼. "
                 f"릴리스 페이지에서 받아줘: {release.html_url or RELEASES_URL}")
         exe_path = current_exe_path()
-    dest_dir = os.path.dirname(os.path.abspath(exe_path)) or "."
-    new_exe = download_update(release, dest_dir, opener=opener,
-                              progress=progress)
+    exe_path = os.path.abspath(exe_path)
+    dest_dir = os.path.dirname(exe_path) or "."
+    target = target_exe_path(exe_path)
+    _log(f"apply {release.tag} current={exe_path} target={target}")
+    new_exe = download_update(
+        release, dest_dir, opener=opener, progress=progress,
+        dest_name=os.path.basename(target) + ".update.tmp")
     try:
-        return launch_replacer(new_exe, current_exe=exe_path, popen=popen)
+        return replace_and_restart(new_exe, current_exe=exe_path, popen=popen)
     except UpdateError:
         _remove_quietly(new_exe)
         raise
