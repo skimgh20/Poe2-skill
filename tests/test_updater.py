@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """자동 업데이트(updater.py) 테스트 — 네트워크는 가짜 응답으로 대체한다."""
 
+import errno
 import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -154,6 +156,119 @@ class DownloadTest(unittest.TestCase):
                 opener=lambda req, timeout=None: FakeResponse(b"<htm"))
         self.assertEqual(os.listdir(self.tmp), [])
 
+    def test_storage_failure_falls_back_to_temp_folder(self):
+        # EXE 폴더에 쓸 수 없으면 %TEMP% 역할의 폴더에 다시 받는다.
+        blocked = os.path.join(self.tmp, "blocked")
+        with open(blocked, "wb") as fh:
+            fh.write(b"not a folder")
+        fallback = os.path.join(self.tmp, "fallback")
+        os.makedirs(fallback)
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req.full_url)
+            return FakeResponse(b"MZ1234")
+
+        path = updater.download_update(
+            self.release(), blocked, opener=opener, fallback_dir=fallback)
+        self.assertEqual(os.path.dirname(path), fallback)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZ1234")
+        self.assertEqual(len(calls), 1)
+
+    def test_write_failure_retries_in_fallback_folder(self):
+        fallback = os.path.join(self.tmp, "fallback")
+        os.makedirs(fallback)
+        real_fdopen = os.fdopen
+        attempts = []
+
+        def flaky_fdopen(fd, mode):
+            attempts.append(fd)
+            if len(attempts) == 1:
+                raise PermissionError(errno.EACCES, "locked by scanner")
+            return real_fdopen(fd, mode)
+
+        with mock.patch.object(updater.os, "fdopen", flaky_fdopen):
+            path = updater.download_update(
+                self.release(), self.tmp,
+                opener=lambda req, timeout=None: FakeResponse(b"MZ1234"),
+                fallback_dir=fallback)
+        self.assertEqual(os.path.dirname(path), fallback)
+        self.assertEqual(len(attempts), 2)
+
+    def test_locked_fixed_tmp_name_does_not_block_download(self):
+        # 이전 방식의 고정 .tmp 가 잠겨 있어도 고유 이름으로 받는다.
+        os.makedirs(os.path.join(
+            self.tmp, updater.ASSET_NAME + ".update.tmp"))
+        path = updater.download_update(
+            self.release(), self.tmp,
+            opener=lambda req, timeout=None: FakeResponse(b"MZ1234"),
+            dest_name=updater.ASSET_NAME + ".update.tmp",
+            fallback_dir="")
+        self.assertNotEqual(
+            os.path.basename(path), updater.ASSET_NAME + ".update.tmp")
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZ1234")
+
+    def test_network_oserror_is_not_reported_as_storage_failure(self):
+        fallback = os.path.join(self.tmp, "fallback")
+        os.makedirs(fallback)
+        log_path = os.path.join(self.tmp, "poe2-update.log")
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req.full_url)
+            raise urllib.error.URLError("connection reset")
+
+        with mock.patch.object(updater, "update_log_path",
+                               return_value=log_path):
+            with self.assertRaises(updater.UpdateError) as ctx:
+                updater.download_update(
+                    self.release(), self.tmp, opener=opener,
+                    fallback_dir=fallback)
+        message = str(ctx.exception)
+        self.assertIn("다운로드 연결에 실패", message)
+        self.assertIn("URLError", message)
+        self.assertIn("connection reset", message)
+        self.assertIn(log_path, message)
+        self.assertNotIn("저장", message)
+        self.assertEqual(len(calls), 1)  # 폴더 바꿔 재시도하지 않는다
+        self.assertEqual(os.listdir(fallback), [])
+        with open(log_path, encoding="utf-8") as fh:
+            log = fh.read()
+        self.assertIn("download connect failed", log)
+        self.assertIn("connection reset", log)
+
+    def test_storage_failure_everywhere_reports_causes_and_log(self):
+        blocked = os.path.join(self.tmp, "blocked")
+        fallback_blocked = os.path.join(self.tmp, "fallback-blocked")
+        for path in (blocked, fallback_blocked):
+            with open(path, "wb") as fh:
+                fh.write(b"not a folder")
+        log_path = os.path.join(self.tmp, "poe2-update.log")
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req.full_url)
+            return FakeResponse(b"MZ1234")
+
+        with mock.patch.object(updater, "update_log_path",
+                               return_value=log_path):
+            with self.assertRaises(updater.UpdateError) as ctx:
+                updater.download_update(
+                    self.release(), blocked, opener=opener,
+                    fallback_dir=fallback_blocked)
+        message = str(ctx.exception)
+        self.assertIn("프로그램 폴더와 임시 폴더 모두", message)
+        self.assertIn(blocked, message)
+        self.assertIn(fallback_blocked, message)
+        self.assertIn(log_path, message)
+        self.assertEqual(calls, [])
+        with open(log_path, encoding="utf-8") as fh:
+            log = fh.read()
+        self.assertIn("download fallback", log)
+        self.assertIn("download storage failed everywhere", log)
+
 
 class ReplaceTest(unittest.TestCase):
     """이름 변경 방식 교체 — 배치 파일 없이 바로 교체·재실행한다."""
@@ -212,6 +327,29 @@ class ReplaceTest(unittest.TestCase):
         self.assertEqual(target, current)
         self.assertEqual(self.read(current), b"MZnew")
 
+    def test_replace_from_other_drive_copies_then_restarts(self):
+        # %TEMP% 가 다른 드라이브면 os.replace 가 EXDEV 로 실패한다.
+        current = self.write(updater.ASSET_NAME, b"MZold")
+        new = self.write("download.tmp", b"MZnew!")
+        real_replace = os.replace
+        calls = []
+
+        def cross_device(src, dst):
+            calls.append((src, dst))
+            if len(calls) == 1:
+                raise OSError(errno.EXDEV, "cross-device link")
+            return real_replace(src, dst)
+
+        with mock.patch.object(updater.os, "replace", cross_device):
+            target = updater.replace_and_restart(
+                new, current_exe=current, popen=lambda cmd, **kw: None)
+        self.assertEqual(target, current)
+        self.assertEqual(self.read(current), b"MZnew!")
+        self.assertFalse(os.path.exists(new))
+        self.assertEqual(
+            [name for name in os.listdir(self.tmp)
+             if name.endswith(".tmp")], [])
+
     def test_launch_failure_rolls_back(self):
         current = self.write(updater.ASSET_NAME, b"MZold")
         new = self.write("tmp.tmp", b"MZnew")
@@ -260,6 +398,16 @@ class CleanupTest(unittest.TestCase):
         for path in leftovers:
             self.assertFalse(os.path.exists(path), path)
         self.assertEqual(len(removed), 5)
+
+    def test_cleanup_removes_unique_download_leftovers(self):
+        current = self.write(updater.ASSET_NAME)
+        leftover = self.write(
+            updater.ASSET_NAME + ".update.tmp.poe2-update-abc123.tmp")
+        keep = self.write(updater.ASSET_NAME + ".poe2-update-keep.exe")
+        removed = updater.cleanup_leftovers(current)
+        self.assertIn(leftover, removed)
+        self.assertFalse(os.path.exists(leftover))
+        self.assertTrue(os.path.exists(keep))
 
     def test_cleanup_from_legacy_keeps_legacy(self):
         # 옛 이름으로 실행 중이면 자기 자신을 지우면 안 된다.
@@ -334,7 +482,8 @@ class VersionSourceTest(unittest.TestCase):
         path = os.path.join(ROOT, "poe2_helper", "updater.py")
         with open(path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
-        allowed = {"json", "os", "re", "subprocess", "time", "sys", "tempfile",
+        allowed = {"errno", "json", "os", "re", "shutil", "subprocess",
+                   "time", "sys", "tempfile",
                    "urllib", "dataclasses", "typing", "__future__"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

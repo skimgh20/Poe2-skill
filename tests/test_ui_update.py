@@ -82,6 +82,10 @@ class UpdateUiTest(ui_fixture.FakeTkUiTest):
         self.assertEqual(applied, ["v9.9.9"])
         self.assertEqual(closed, [True])   # 교체 후 종료 → 새 버전 재시작
 
+    def test_status_wraps_long_update_error(self):
+        self.assertEqual(self.app.status_label.options["wraplength"], 408)
+        self.assertEqual(self.app.status_label.options["justify"], "left")
+
     def test_apply_failure_keeps_app_open(self):
         self.app._update_release = make_release()
 

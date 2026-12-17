@@ -8,7 +8,8 @@
 2. 릴리스 태그(``v1.2.0``)가 지금 버전(``poe2_helper.__version__``)보다
    높으면 화면에 알린다.
 3. 버튼을 누르면 릴리스에 첨부된 ``PoE2-Helper.exe`` 를
-   지금 EXE 옆에 임시 파일(.tmp)로 받고, 실행 중인 EXE 를
+   지금 EXE 옆의 고유한 임시 파일(.tmp)로 받고, 그 폴더에 쓸 수
+   없으면 ``%TEMP%`` 에 다시 받아서, 실행 중인 EXE 를
    ``.old.exe`` 로 이름 바꾼 뒤(윈도우는 실행 중 파일도 이름 변경은
    허용한다) 새 파일을 그 자리에 넣고 바로 다시 실행한다.
    옛 이름(PoE2-Duelist-Helper.exe)으로 실행 중이면 새 이름 자리에
@@ -25,12 +26,15 @@ EXE 를 교체해도 등록 장비·캠페인 체크가 그대로 남는다.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -193,58 +197,9 @@ def current_exe_path() -> str:
     return os.path.abspath(sys.executable)
 
 
-def download_update(release: ReleaseInfo, dest_dir: str, opener=None,
-                    progress: Optional[Callable[[int, int], None]] = None,
-                    timeout: float = 60.0, dest_name: str = "") -> str:
-    """새 EXE 를 dest_dir 에 임시 파일로 받고 경로를 돌려준다.
-
-    받은 크기가 릴리스 정보와 다르거나 EXE 형식이 아니면 지우고 실패한다.
-    """
-    if not _is_allowed_url(release.asset_url):
-        raise UpdateError("다운로드 주소가 이상해서 중단했어.")
-    os.makedirs(dest_dir, exist_ok=True)
-    # .tmp 로 받아 둬야 교체 실패 시 바탕화면에 앱처럼 보이는 파일이 안 남는다.
-    dest = os.path.join(dest_dir, dest_name or (ASSET_NAME + ".update.tmp"))
-    request = urllib.request.Request(release.asset_url, headers=HEADERS)
-    open_url = opener or urllib.request.urlopen
-    received = 0
-    try:
-        with open_url(request, timeout=timeout) as response, \
-                open(dest, "wb") as out:
-            while True:
-                chunk = response.read(1024 * 256)
-                if not chunk:
-                    break
-                out.write(chunk)
-                received += len(chunk)
-                if progress is not None:
-                    progress(received, release.asset_size)
-    except UpdateError:
-        raise
-    except OSError as exc:
-        _remove_quietly(dest)
-        raise UpdateError(
-            "새 파일을 저장할 수 없어. 프로그램 폴더에 쓸 수 있는지 확인해줘."
-        ) from exc
-    except Exception as exc:
-        _remove_quietly(dest)
-        raise UpdateError("다운로드에 실패했어. 인터넷 연결을 확인해줘.") from exc
-
-    if release.asset_size and received != release.asset_size:
-        _remove_quietly(dest)
-        raise UpdateError("다운로드가 중간에 끊겼어. 다시 눌러줘.")
-    try:
-        with open(dest, "rb") as fh:
-            magic = fh.read(2)
-    except OSError:
-        magic = b""
-    if magic != b"MZ":
-        _remove_quietly(dest)
-        raise UpdateError("받은 파일이 EXE 형식이 아니야. 중단했어.")
-    return dest
-
-
 def _remove_quietly(path: str) -> None:
+    if not path:
+        return
     try:
         os.remove(path)
     except OSError:
@@ -256,12 +211,204 @@ def update_log_path() -> str:
 
 
 def _log(message: str) -> None:
-    """교체 과정을 로그에 남긴다. 실패해도 업데이트를 막지 않는다."""
+    """업데이트 과정을 로그에 남긴다. 실패해도 업데이트를 막지 않는다."""
     try:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         with open(update_log_path(), "a", encoding="utf-8") as fh:
-            fh.write(message + "\n")
+            fh.write(f"[{stamp}] {message}\n")
     except OSError:
         pass
+
+
+def _error_detail(exc: BaseException) -> str:
+    """화면과 로그에 남길 짧고 구체적인 오류 설명."""
+    parts = [type(exc).__name__]
+    code = getattr(exc, "code", None)
+    if code is not None:
+        parts.append(f"HTTP {code}")
+    err_no = getattr(exc, "errno", None)
+    if err_no is not None:
+        parts.append(f"errno {err_no}")
+    win_error = getattr(exc, "winerror", None)
+    if win_error is not None:
+        parts.append(f"WinError {win_error}")
+    message = str(exc).strip()
+    if message:
+        parts.append(message)
+    return " · ".join(parts)
+
+
+class _DownloadStorageError(Exception):
+    """로컬 파일 생성/쓰기 실패 — 다른 폴더로 재시도할 수 있다."""
+
+    def __init__(self, path: str, cause: OSError):
+        super().__init__(str(cause))
+        self.path = path
+        self.cause = cause
+
+
+def _download_once(release: ReleaseInfo, dest_dir: str, opener=None,
+                   progress: Optional[Callable[[int, int], None]] = None,
+                   timeout: float = 60.0, dest_name: str = "") -> str:
+    """한 폴더에 새 EXE 를 받는다.
+
+    로컬 저장 실패는 _DownloadStorageError 로 올려 호출한 쪽이 다른
+    폴더에 재시도하게 하고, 네트워크 실패는 저장 실패로 오인하지 않게
+    바로 UpdateError 로 구분한다.
+    """
+    base_name = os.path.basename(dest_name) or (ASSET_NAME + ".update.tmp")
+    dest = ""
+    fd = None
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        # 고정 파일명을 쓰면 이전 찌꺼기나 백신 검사로 잠긴 .tmp 때문에
+        # 바탕화면이 쓰기 가능해도 실패한다. 매번 고유한 이름을 쓴다.
+        fd, dest = tempfile.mkstemp(
+            prefix=base_name + ".poe2-update-", suffix=".tmp", dir=dest_dir)
+    except OSError as exc:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        _remove_quietly(dest)
+        _log(f"download storage create failed dir={dest_dir} "
+             f"error={_error_detail(exc)}")
+        raise _DownloadStorageError(dest or dest_dir, exc) from exc
+
+    _log(f"download start tag={release.tag} dest={dest} "
+         f"expected_size={release.asset_size}")
+    request = urllib.request.Request(release.asset_url, headers=HEADERS)
+    open_url = opener or urllib.request.urlopen
+    received = 0
+    try:
+        try:
+            response = open_url(request, timeout=timeout)
+        except Exception as exc:
+            _log(f"download connect failed dest={dest} "
+                 f"error={_error_detail(exc)}")
+            raise UpdateError(
+                "다운로드 연결에 실패했어. 인터넷 연결을 확인해줘. "
+                f"(원인: {_error_detail(exc)} · 로그: {update_log_path()})"
+            ) from exc
+
+        try:
+            out = os.fdopen(fd, "wb")
+            fd = None
+        except OSError as exc:
+            try:
+                response.close()
+            except Exception:
+                pass
+            _log(f"download storage open failed dest={dest} "
+                 f"error={_error_detail(exc)}")
+            raise _DownloadStorageError(dest, exc) from exc
+
+        with response, out:
+            while True:
+                try:
+                    chunk = response.read(1024 * 256)
+                except Exception as exc:
+                    _log(f"download read failed dest={dest} "
+                         f"received={received} error={_error_detail(exc)}")
+                    raise UpdateError(
+                        "다운로드가 중간에 끊겼어. 인터넷 연결을 확인하고 "
+                        f"다시 눌러줘. (원인: {_error_detail(exc)} · "
+                        f"로그: {update_log_path()})") from exc
+                if not chunk:
+                    break
+                try:
+                    out.write(chunk)
+                except OSError as exc:
+                    _log(f"download storage write failed dest={dest} "
+                         f"received={received} error={_error_detail(exc)}")
+                    raise _DownloadStorageError(dest, exc) from exc
+                received += len(chunk)
+                if progress is not None:
+                    try:
+                        progress(received, release.asset_size)
+                    except Exception:
+                        pass
+    except BaseException:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        _remove_quietly(dest)
+        raise
+
+    if release.asset_size and received != release.asset_size:
+        _remove_quietly(dest)
+        _log(f"download size mismatch dest={dest} received={received} "
+             f"expected={release.asset_size}")
+        raise UpdateError(
+            f"다운로드가 중간에 끊겼어. ({received}/{release.asset_size}바이트 · "
+            f"로그: {update_log_path()}) 다시 눌러줘.")
+    try:
+        with open(dest, "rb") as fh:
+            magic = fh.read(2)
+    except OSError as exc:
+        _remove_quietly(dest)
+        _log(f"download verify read failed dest={dest} "
+             f"error={_error_detail(exc)}")
+        raise UpdateError(
+            "받은 파일을 확인할 수 없어서 중단했어. "
+            f"(원인: {_error_detail(exc)} · 로그: {update_log_path()})") from exc
+    if magic != b"MZ":
+        _remove_quietly(dest)
+        _log(f"download invalid exe dest={dest} magic={magic!r}")
+        raise UpdateError(
+            f"받은 파일이 EXE 형식이 아니야. 중단했어. (로그: {update_log_path()})")
+    _log(f"download ok dest={dest} received={received}")
+    return dest
+
+
+def download_update(release: ReleaseInfo, dest_dir: str, opener=None,
+                    progress: Optional[Callable[[int, int], None]] = None,
+                    timeout: float = 60.0, dest_name: str = "",
+                    fallback_dir: Optional[str] = None) -> str:
+    """새 EXE 를 임시 파일로 받고 경로를 돌려준다.
+
+    먼저 dest_dir(보통 EXE 옆)에 받고, 로컬 저장만 실패하면
+    fallback_dir(기본 ``%TEMP%``)에 다시 받는다. 네트워크 실패는
+    폴더를 바꿔도 소용없으므로 재시도하지 않는다.
+    """
+    if not _is_allowed_url(release.asset_url):
+        _log(f"download rejected url={release.asset_url!r}")
+        raise UpdateError(
+            f"다운로드 주소가 이상해서 중단했어. (로그: {update_log_path()})")
+
+    candidates = []
+    for folder in (dest_dir,
+                   tempfile.gettempdir() if fallback_dir is None
+                   else fallback_dir):
+        if not folder:
+            continue
+        absolute = os.path.abspath(folder)
+        if os.path.normcase(absolute) not in [
+                os.path.normcase(item) for item in candidates]:
+            candidates.append(absolute)
+
+    storage_errors = []
+    for index, folder in enumerate(candidates):
+        try:
+            return _download_once(
+                release, folder, opener=opener, progress=progress,
+                timeout=timeout, dest_name=dest_name)
+        except _DownloadStorageError as exc:
+            storage_errors.append(exc)
+            if index + 1 < len(candidates):
+                _log(f"download fallback from={folder} "
+                     f"to={candidates[index + 1]} "
+                     f"error={_error_detail(exc.cause)}")
+
+    details = "; ".join(
+        f"{exc.path}: {_error_detail(exc.cause)}" for exc in storage_errors)
+    _log(f"download storage failed everywhere {details}")
+    raise UpdateError(
+        "새 파일 저장에 실패했어. 프로그램 폴더와 임시 폴더 모두 쓸 수 "
+        f"없었어. (원인: {details} · 로그: {update_log_path()})")
 
 
 def target_exe_path(current_exe: str) -> str:
@@ -290,6 +437,31 @@ def _launch(exe_path: str, popen=None) -> None:
     run([exe_path], **kwargs)
 
 
+def _move_new_file(new_exe: str, target: str) -> None:
+    """새 파일을 제자리로 옮긴다. %TEMP% 가 다른 드라이브여도 된다."""
+    try:
+        os.replace(new_exe, target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        _log(f"move cross-device new={new_exe} target={target} "
+             f"error={_error_detail(exc)}")
+
+    target_dir = os.path.dirname(os.path.abspath(target)) or "."
+    fd, staged = tempfile.mkstemp(
+        prefix=os.path.basename(target) + ".poe2-update-",
+        suffix=".tmp", dir=target_dir)
+    try:
+        with os.fdopen(fd, "wb") as out, open(new_exe, "rb") as source:
+            shutil.copyfileobj(source, out, length=1024 * 256)
+        os.replace(staged, target)
+    except BaseException:
+        _remove_quietly(staged)
+        raise
+    _remove_quietly(new_exe)
+
+
 def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
                         popen=None) -> str:
     """새 파일을 제자리에 넣고 바로 다시 실행한다. 들어간 경로를 돌려준다.
@@ -310,10 +482,11 @@ def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
         _log(f"rename current failed: {exc!r}")
         raise UpdateError(
             "지금 파일을 치울 수 없어서 업데이트를 중단했어. "
-            f"(로그: {update_log_path()})") from exc
+            f"(원인: {_error_detail(exc)} · 로그: {update_log_path()})") from exc
     try:
         # 제자리에 옛 복사본이 있어도 덮어쓴다(파일 두 개 방지).
-        os.replace(new_exe, target)
+        # %TEMP% 폴백 파일이 다른 드라이브에 있어도 복사해서 넣는다.
+        _move_new_file(new_exe, target)
     except OSError as exc:
         _log(f"move new failed: {exc!r}")
         try:
@@ -322,7 +495,7 @@ def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
             _log(f"rollback failed: {rollback_exc!r}")
         raise UpdateError(
             "새 파일을 제자리에 넣을 수 없어서 업데이트를 중단했어. "
-            f"(로그: {update_log_path()})") from exc
+            f"(원인: {_error_detail(exc)} · 로그: {update_log_path()})") from exc
     _log("replaced ok, launching new exe")
     try:
         _launch(target, popen=popen)
@@ -336,7 +509,7 @@ def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
             _log(f"rollback failed: {rollback_exc!r}")
         raise UpdateError(
             "새 버전을 실행할 수 없어서 업데이트를 중단했어. "
-            f"(로그: {update_log_path()})") from exc
+            f"(원인: {_error_detail(exc)} · 로그: {update_log_path()})") from exc
     _log("launched ok")
     return target
 
@@ -362,6 +535,22 @@ def cleanup_leftovers(exe_path: Optional[str] = None) -> list:
              os.path.basename(current) + ".update.tmp"]
     if os.path.basename(current).lower() == ASSET_NAME.lower():
         names.append(LEGACY_ASSET_NAME)
+    # 고유 이름으로 받은 임시 파일 찌꺼기도 정리한다. 접두사가 정확히
+    # 맞는 .tmp 만 건드리고, 다른 파일은 그대로 둔다.
+    prefixes = tuple(
+        name + ".poe2-update-"
+        for name in {ASSET_NAME, LEGACY_ASSET_NAME,
+                     os.path.basename(current),
+                     ASSET_NAME + ".update.tmp",
+                     LEGACY_ASSET_NAME + ".update.tmp",
+                     os.path.basename(current) + ".update.tmp"})
+    try:
+        for name in os.listdir(folder):
+            if name.startswith(prefixes) and name.endswith(".tmp"):
+                names.append(name)
+    except OSError as exc:
+        _log(f"cleanup list failed folder={folder} "
+             f"error={_error_detail(exc)}")
     removed = []
     for name in dict.fromkeys(names):
         path = os.path.join(folder, name)
@@ -396,7 +585,8 @@ def apply_update(release: ReleaseInfo, opener=None,
     _log(f"apply {release.tag} current={exe_path} target={target}")
     new_exe = download_update(
         release, dest_dir, opener=opener, progress=progress,
-        dest_name=os.path.basename(target) + ".update.tmp")
+        dest_name=os.path.basename(target) + ".update.tmp",
+        fallback_dir=tempfile.gettempdir())
     try:
         return replace_and_restart(new_exe, current_exe=exe_path, popen=popen)
     except UpdateError:

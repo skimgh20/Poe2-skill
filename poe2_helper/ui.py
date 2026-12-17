@@ -1225,9 +1225,13 @@ class DuelistHelperApp:
 
     def _make_status(self, parent) -> None:
         self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
-        bar = tk.Label(parent, textvariable=self.status_var, bg=self.c["bg"], fg=self.c["dim"],
-                       font=(self.family, 8), anchor="w")
-        bar.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
+        # 업데이트 실패 원인처럼 긴 메시지도 잘리지 않게 줄바꿈한다.
+        self.status_label = tk.Label(
+            parent, textvariable=self.status_var, bg=self.c["bg"],
+            fg=self.c["dim"], font=(self.family, 8), anchor="w",
+            justify="left", wraplength=408)
+        self.status_label.grid(
+            row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
 
     # ------------------------------------------------------------------ 메뉴 탭 (빌드/아이템/둘 다)
     @property
