@@ -53,6 +53,9 @@ class ChatMessage:
     text: str
     msg_id: str = ""
     mine: bool = False
+    # ntfy 이벤트 시각(epoch 초). 연결할 때 불러오는 지난 메시지를
+    # 새 메시지 알림으로 세지 않기 위해 쓴다. 모르면 0.
+    time: float = 0.0
 
     def format(self) -> str:
         return format_message(self.nickname, self.text)
@@ -87,7 +90,8 @@ def encode_message(nickname: str, text: str,
     if not body:
         raise ValueError("빈 메시지는 보낼 수 없어")
     msg = ChatMessage(sanitize_nickname(nickname), body,
-                      msg_id or uuid.uuid4().hex, mine=True)
+                      msg_id or uuid.uuid4().hex, mine=True,
+                      time=time.time())
     payload = {"v": 1, "id": msg.msg_id, "n": msg.nickname, "t": msg.text}
     return msg, json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -124,8 +128,11 @@ def decode_payload(raw) -> Optional[ChatMessage]:
     if not text:
         return None
     msg_id = payload.get("id")
-    return ChatMessage(sanitize_nickname(payload.get("n")), text,
-                       msg_id if isinstance(msg_id, str) else "")
+    event_time = event.get("time")
+    return ChatMessage(
+        sanitize_nickname(payload.get("n")), text,
+        msg_id if isinstance(msg_id, str) else "",
+        time=float(event_time) if isinstance(event_time, (int, float)) else 0.0)
 
 
 def trim_messages(messages: List[ChatMessage],

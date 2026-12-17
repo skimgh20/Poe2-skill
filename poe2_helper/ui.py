@@ -10,6 +10,8 @@
   기본은 꺼짐이라 연결 버튼을 눌러야 네트워크를 쓴다. 대화 탭의
   🪟 창 분리나 미니 모드의 💬 버튼으로 별도 창으로 떼어낼 수 있고,
   메인 창을 미니로 줄여도 분리 창은 그대로 남는다(연결·메시지 공유).
+  안 보고 있을 때 새 메시지가 오면 대화 탭·미니 💬 버튼에 안 읽은
+  개수 배지가 붙고, 켜 두면 윈도우 기본 알림음도 난다(기본 꺼짐).
 * 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
   빌드를 정한 뒤에는 선택 영역을 접어(▲ 선택 접기) 가이드만 크게 볼 수 있고,
   접힌 상태에서는 선택한 직업·빌드·액트 구간이 한 줄 요약으로 남는다.
@@ -34,6 +36,7 @@ import math
 import os
 import shutil
 import threading
+import time
 import webbrowser
 import tkinter as tk
 from tkinter import font as tkfont
@@ -118,6 +121,27 @@ def _save_settings(settings: dict) -> None:
         pass
 
 
+def _play_notification_sound(root=None) -> bool:
+    """윈도우 기본 알림음을 낸다. 외부 파일 없이 winsound 표준 라이브러리만.
+
+    윈도우가 아니거나 소리를 못 내면 Tk 종소리(root.bell)로 대신하고,
+    그것도 안 되면 조용히 False — 알림 실패로 앱이 죽으면 안 된다.
+    """
+    try:
+        import winsound  # 윈도우 전용 표준 라이브러리
+        winsound.MessageBeep(getattr(winsound, "MB_ICONASTERISK", 0))
+        return True
+    except Exception:
+        pass
+    try:
+        if root is not None:
+            root.bell()
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _pick_font(root: tk.Misc) -> str:
     try:
         families = set(tkfont.families(root))
@@ -186,6 +210,14 @@ class DuelistHelperApp:
         self._chat_views: list = []
         self.chat_window = None
         self._chat_detached_view = None
+        # 새 메시지 알림 — 안 보고 있을 때 온 남의 메시지 수(배지).
+        # 대화 탭을 보거나 분리 창에 포커스가 있으면 읽은 것으로 지운다.
+        self.chat_unread = 0
+        self._chat_detached_focused = False
+        # 알림음 토글 — 기본 꺼짐, 설정에 저장된다.
+        self.chat_sound_on = bool(self.settings.get("chat_sound", False))
+        self._chat_connected_at = 0.0
+        self._last_chat_sound_at = 0.0
         self.chat_nick_var = None
         self.chat_status_var = None
         self.chat_input_var = None
@@ -1495,11 +1527,19 @@ class DuelistHelperApp:
                 head, "🪟 창 분리", self.open_chat_window, font_size=9)
         window_btn.grid(row=0, column=4, padx=(2, 2))
         view["window_btn"] = window_btn
-
-        tk.Label(wrap, textvariable=self.chat_status_var, bg=self.c["panel"],
-                 fg=self.c["dim"], font=(self.family, 8), anchor="w",
-                 justify="left", wraplength=420).grid(
-                     row=2, column=0, sticky="ew", padx=10, pady=(1, 1))
+        # 상태 줄 — 왼쪽 상태 문구, 오른쪽 새 메시지 알림음 토글.
+        # 머리 줄에 버튼을 더 얹으면 좁은 분리 창에서 닉네임 칸이 눌린다.
+        status_row = tk.Frame(wrap, bg=self.c["panel"])
+        status_row.grid(row=2, column=0, sticky="ew", padx=8, pady=(1, 1))
+        status_row.columnconfigure(0, weight=1)
+        tk.Label(status_row, textvariable=self.chat_status_var,
+                 bg=self.c["panel"], fg=self.c["dim"],
+                 font=(self.family, 8), anchor="w", justify="left",
+                 wraplength=300).grid(row=0, column=0, sticky="ew", padx=2)
+        sound_btn = self._button(
+            status_row, "🔕 소리 OFF", self.toggle_chat_sound, font_size=8)
+        sound_btn.grid(row=0, column=1, padx=(4, 2))
+        view["sound_btn"] = sound_btn
 
         box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
                        highlightbackground=self.c["border"])
@@ -1534,6 +1574,7 @@ class DuelistHelperApp:
             self.chat_nick_entry = nick_entry
             self.chat_connect_btn = connect_btn
             self.chat_detach_btn = window_btn
+            self.chat_sound_btn = sound_btn
             self.chat_text = text
             self.chat_input = chat_input
             self.chat_send_btn = send_btn
@@ -1553,6 +1594,8 @@ class DuelistHelperApp:
                         window.focus_force()
                     except Exception:
                         pass
+                    self._chat_detached_focused = True
+                    self._mark_chat_read()
                     return window
             except Exception:
                 pass
@@ -1598,6 +1641,7 @@ class DuelistHelperApp:
         self._chat_detached_view = view
         self.chat_win_nick_entry = view["nick_entry"]
         self.chat_win_connect_btn = view["connect_btn"]
+        self.chat_win_sound_btn = view["sound_btn"]
         self.chat_win_text = view["text"]
         self.chat_win_input = view["input"]
         self.chat_win_send_btn = view["send_btn"]
@@ -1605,12 +1649,21 @@ class DuelistHelperApp:
             window.protocol("WM_DELETE_WINDOW", self.close_chat_window)
         except Exception:
             pass
+        # 분리 창을 보고 있으면(포커스) 배지를 지우고, 다른 창(게임 등)으로
+        # 포커스가 넘어가면 그때부터 온 메시지는 메인 배지로 알린다.
+        try:
+            window.bind("<FocusIn>", self._on_chat_window_focus_in)
+            window.bind("<FocusOut>", self._on_chat_window_focus_out)
+        except Exception:
+            pass
         try:
             window.lift()
             view["input"].focus_set()
         except Exception:
             pass
+        self._chat_detached_focused = True
         self._paint_chat_button()
+        self._mark_chat_read()
         return window
 
     def _save_chat_window_geometry(self) -> None:
@@ -1634,6 +1687,7 @@ class DuelistHelperApp:
         view = self._chat_detached_view
         self.chat_window = None
         self._chat_detached_view = None
+        self._chat_detached_focused = False
         if view is not None:
             if view in self._chat_views:
                 self._chat_views.remove(view)
@@ -1642,7 +1696,8 @@ class DuelistHelperApp:
             self._text_widgets = [
                 (w, size) for (w, size) in self._text_widgets if w is not text]
         for name in ("chat_win_nick_entry", "chat_win_connect_btn",
-                     "chat_win_text", "chat_win_input", "chat_win_send_btn"):
+                     "chat_win_sound_btn", "chat_win_text",
+                     "chat_win_input", "chat_win_send_btn"):
             if hasattr(self, name):
                 delattr(self, name)
         try:
@@ -1656,45 +1711,161 @@ class DuelistHelperApp:
         if not self.mini and not self._closing:
             self.set_view("chat")
 
+    # --- 새 메시지 알림(배지·소리) ---------------------------------------
+    def _chat_is_viewing(self) -> bool:
+        """지금 대화를 보고 있는지 — 대화 탭이 보이거나 분리 창에 포커스."""
+        if not self.mini and self.view_mode == "chat":
+            return True
+        return (getattr(self, "chat_window", None) is not None
+                and self._chat_detached_focused)
+
+    def _mark_chat_read(self) -> None:
+        """안 읽은 배지를 지운다(대화를 보기 시작했을 때)."""
+        if self.chat_unread:
+            self.chat_unread = 0
+        self._paint_chat_badges()
+
+    def _on_chat_window_focus_in(self, event=None) -> None:
+        self._chat_detached_focused = True
+        self._mark_chat_read()
+
+    def _on_chat_window_focus_out(self, event=None) -> None:
+        self._chat_detached_focused = False
+        self._paint_chat_badges()
+
+    def _chat_badge_text(self, base: str) -> str:
+        if not self.chat_unread:
+            return base
+        count = "99+" if self.chat_unread > 99 else str(self.chat_unread)
+        return f"{base} {count}"
+
+    def _paint_chat_badges(self) -> None:
+        """대화 탭 버튼과 미니 💬 버튼에 안 읽은 개수를 같이 표시한다.
+
+        배지가 있으면 강조색(accent) 배경 + 창 배경색 글자 + 굵은 글씨로
+        칠한다. 전 테마(흰색 포함)에서 대비가 읽을 만한 조합이다.
+        분리 창이 열려 있어도 메인 창 배지는 이 함수 하나로 같이 움직인다.
+        """
+        unread = self.chat_unread > 0
+        tab_btn = getattr(self, "view_buttons", {}).get("chat")
+        if tab_btn is not None:
+            try:
+                if unread:
+                    tab_btn.configure(
+                        text=self._chat_badge_text("💬 대화"),
+                        bg=self.c["accent"], fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent_light"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 9, "bold"))
+                elif self.view_mode == "chat":
+                    tab_btn.configure(
+                        text="💬 대화", bg=self.c["accent"], fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 9))
+                else:
+                    tab_btn.configure(
+                        text="💬 대화", bg=self.c["alt"], fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 9))
+            except Exception:
+                pass
+        mini_btn = getattr(self, "mini_chat_btn", None)
+        if mini_btn is not None:
+            try:
+                if unread:
+                    mini_btn.configure(
+                        text=self._chat_badge_text("💬"),
+                        bg=self.c["accent"], fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent_light"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 8, "bold"))
+                elif getattr(self, "chat_window", None) is not None:
+                    # 분리 창이 열려 있으면 금색으로 표시한다.
+                    mini_btn.configure(
+                        text="💬", bg=self.c["accent"], fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent_light"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 8))
+                else:
+                    mini_btn.configure(
+                        text="💬", bg=self.c["alt"], fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"],
+                        font=(self.family, 8))
+            except Exception:
+                pass
+
+    def toggle_chat_sound(self) -> None:
+        """새 메시지 알림음 켜기/끄기 — 설정에 저장된다(기본 꺼짐)."""
+        self.chat_sound_on = not self.chat_sound_on
+        self.settings["chat_sound"] = self.chat_sound_on
+        _save_settings(self.settings)
+        self._paint_chat_button()
+        self._set_chat_status(
+            "🔔 새 메시지 알림음 켰어" if self.chat_sound_on
+            else "🔕 새 메시지 알림음 껐어")
+
+    def _play_chat_sound(self) -> None:
+        """알림음이 켜져 있을 때만 윈도우 기본 알림음을 낸다.
+
+        메시지가 한꺼번에 몰려 와도 소리가 겹치지 않게 최소 간격을 둔다.
+        """
+        if not self.chat_sound_on:
+            return
+        now = time.monotonic()
+        if now - self._last_chat_sound_at < 0.8:
+            return
+        self._last_chat_sound_at = now
+        _play_notification_sound(self.root)
+
     def _paint_chat_button(self) -> None:
         connected = self.chat_client is not None and self.chat_client.running
         for view in list(getattr(self, "_chat_views", [])):
             btn = view.get("connect_btn")
-            if btn is None:
-                continue
-            try:
-                if connected:
-                    btn.configure(text="🔌 끊기", bg=self.c["accent"],
-                                  fg=self.c["bg"],
-                                  highlightbackground=self.c["accent_light"],
-                                  activebackground=self.c["accent_light"],
-                                  activeforeground=self.c["bg"])
-                else:
-                    btn.configure(text="🔌 연결", bg=self.c["alt"],
-                                  fg=self.c["text"],
-                                  highlightbackground=self.c["alt"],
-                                  activebackground=self.c["accent"],
-                                  activeforeground=self.c["bg"])
-            except Exception:
-                pass
-        # 미니 바 💬 버튼 — 분리 창이 열려 있으면 금색으로 표시한다.
-        mini_btn = getattr(self, "mini_chat_btn", None)
-        if mini_btn is not None:
-            try:
-                if getattr(self, "chat_window", None) is not None:
-                    mini_btn.configure(
-                        bg=self.c["accent"], fg=self.c["bg"],
-                        highlightbackground=self.c["accent_light"],
-                        activebackground=self.c["accent_light"],
-                        activeforeground=self.c["bg"])
-                else:
-                    mini_btn.configure(
-                        bg=self.c["alt"], fg=self.c["text"],
-                        highlightbackground=self.c["alt"],
-                        activebackground=self.c["accent"],
-                        activeforeground=self.c["bg"])
-            except Exception:
-                pass
+            if btn is not None:
+                try:
+                    if connected:
+                        btn.configure(text="🔌 끊기", bg=self.c["accent"],
+                                      fg=self.c["bg"],
+                                      highlightbackground=self.c["accent_light"],
+                                      activebackground=self.c["accent_light"],
+                                      activeforeground=self.c["bg"])
+                    else:
+                        btn.configure(text="🔌 연결", bg=self.c["alt"],
+                                      fg=self.c["text"],
+                                      highlightbackground=self.c["alt"],
+                                      activebackground=self.c["accent"],
+                                      activeforeground=self.c["bg"])
+                except Exception:
+                    pass
+            sound_btn = view.get("sound_btn")
+            if sound_btn is not None:
+                try:
+                    if self.chat_sound_on:
+                        sound_btn.configure(
+                            text="🔔 소리 ON", bg=self.c["accent"],
+                            fg=self.c["bg"],
+                            highlightbackground=self.c["accent_light"],
+                            activebackground=self.c["accent_light"],
+                            activeforeground=self.c["bg"])
+                    else:
+                        sound_btn.configure(
+                            text="🔕 소리 OFF", bg=self.c["alt"],
+                            fg=self.c["text"],
+                            highlightbackground=self.c["alt"],
+                            activebackground=self.c["accent"],
+                            activeforeground=self.c["bg"])
+                except Exception:
+                    pass
+        self._paint_chat_badges()
 
     def _save_chat_nickname(self) -> str:
         raw = ""
@@ -1724,6 +1895,8 @@ class DuelistHelperApp:
         self._save_chat_nickname()
         client = chat.ChatClient()
         self.chat_client = client
+        # 연결 직후 불러오는 지난 30분 메시지는 새 메시지 알림으로 세지 않는다.
+        self._chat_connected_at = time.time()
         client.start()
         self._set_chat_status("연결하는 중…")
         self._paint_chat_button()
@@ -1783,6 +1956,23 @@ class DuelistHelperApp:
         self._chat_messages.append(msg)
         self._chat_messages = chat.trim_messages(self._chat_messages)
         self._render_chat_messages()
+        # 알림: 내 메시지는 세지 않는다. 대화를 보고 있으면 읽은 것으로
+        # 지우고, 안 보고 있으면 배지를 올리고(켜 뒀으면) 소리를 낸다.
+        # 연결할 때 불러온 지난 메시지는 새 메시지가 아니라 세지 않는다.
+        if msg.mine:
+            self._mark_chat_read()
+            return
+        is_history = bool(
+            msg.time and self._chat_connected_at
+            and msg.time < self._chat_connected_at - 2)
+        if is_history:
+            return
+        if self._chat_is_viewing():
+            self._mark_chat_read()
+            return
+        self.chat_unread += 1
+        self._paint_chat_badges()
+        self._play_chat_sound()
 
     def _render_chat_messages(self) -> None:
         for view in list(getattr(self, "_chat_views", [])):
@@ -1865,10 +2055,14 @@ class DuelistHelperApp:
         if mode not in VIEW_MODES or mode == self.view_mode:
             if mode in VIEW_MODES:
                 self._paint_view_buttons()
+                if mode == "chat" and not self.mini:
+                    self._mark_chat_read()
             return
         was_item_only = self.view_mode == "item"
         self.view_mode = mode
         self._apply_view_state(resize=True, was_item_only=was_item_only)
+        if mode == "chat" and not self.mini:
+            self._mark_chat_read()
         labels = {"build": "📖 빌드 화면", "item": "🎯 아이템 화면 · Ctrl+C 감정",
                   "tree": "🌳 패시브 길잡이", "campaign": "✅ 캠페인 영구 보상",
                   "chat": "💬 대화 · 연결 버튼을 눌러야 시작해",
@@ -1951,6 +2145,8 @@ class DuelistHelperApp:
                     btn.configure(bg=self.c["alt"], fg=self.c["text"], highlightbackground=self.c["alt"])
             except Exception:
                 pass
+        # 대화 탭 배지(안 읽은 개수)는 탭 색을 칠한 뒤에 덮어 표시한다.
+        self._paint_chat_badges()
 
     def _resize_for_view(self, frames, *, was_item_only: bool) -> None:
         """아이템 화면으로 갈 때 창 높이를 줄이고, 돌아올 때 되돌린다."""
@@ -2054,6 +2250,12 @@ class DuelistHelperApp:
             self.root.geometry(self._full_geometry or "500x900")
             self.mini = False
         self._update_mini_label()
+        # 펼쳤을 때 대화 탭이 보이면 읽은 것으로, 미니로 줄이면 배지를
+        # 미니 💬 버튼에도 그대로 보여준다.
+        if not self.mini and self.view_mode == "chat":
+            self._mark_chat_read()
+        else:
+            self._paint_chat_badges()
 
     # ------------------------------------------------------------------ 상태/설정
     def _apply_topmost(self, *_args) -> None:
