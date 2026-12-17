@@ -7,12 +7,12 @@
    ``https://api.github.com/repos/skimgh20/Poe2-skill/releases/latest`` 를 조회한다.
 2. 릴리스 태그(``v1.2.0``)가 지금 버전(``poe2_helper.__version__``)보다
    높으면 화면에 알린다.
-3. 버튼을 누르면 릴리스에 첨부된 ``PoE2-Duelist-Helper.exe`` 를
+3. 버튼을 누르면 릴리스에 첨부된 ``PoE2-Helper.exe`` 를
    지금 EXE 옆에 임시 파일로 받고, 종료 후 교체·재시작하는 배치 파일을
    띄운 뒤 앱을 종료한다. 실행 중인 EXE 는 윈도우에서 덮어쓸 수 없어서
    이 방식을 쓴다.
 
-설정은 ``%APPDATA%\\PoE2DuelistHelper\\settings.json`` 에 따로 저장되므로
+설정은 ``%APPDATA%\\PoE2Helper\\settings.json`` 에 따로 저장되므로
 EXE 를 교체해도 등록 장비·캠페인 체크가 그대로 남는다.
 
 네트워크 실패·릴리스 없음 같은 예외는 전부 잡아서 결과 객체로 돌려준다.
@@ -39,7 +39,9 @@ from . import __version__
 REPO = "skimgh20/Poe2-skill"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
-ASSET_NAME = "PoE2-Duelist-Helper.exe"
+ASSET_NAME = "PoE2-Helper.exe"
+# 이름 바꾸기 전 릴리스 첨부 이름 — 옛 릴리스도 업데이트로 받을 수 있게 함께 찾는다.
+LEGACY_ASSET_NAME = "PoE2-Duelist-Helper.exe"
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "User-Agent": f"Poe2-skill/{__version__} (github.com/{REPO})",
@@ -124,10 +126,11 @@ def _release_from_payload(payload) -> Optional[ReleaseInfo]:
     tag = str(payload.get("tag_name") or "")
     if parse_version(tag) is None:
         return None
-    for asset in payload.get("assets") or []:
-        if not isinstance(asset, dict):
-            continue
-        if asset.get("name") != ASSET_NAME:
+    assets = [a for a in payload.get("assets") or [] if isinstance(a, dict)]
+    # 새 이름을 먼저 찾고, 없으면 옛 이름 첨부도 받는다(이름 교체 과도기).
+    assets.sort(key=lambda a: 0 if a.get("name") == ASSET_NAME else 1)
+    for asset in assets:
+        if asset.get("name") not in (ASSET_NAME, LEGACY_ASSET_NAME):
             continue
         url = str(asset.get("browser_download_url") or "")
         if not _is_allowed_url(url):

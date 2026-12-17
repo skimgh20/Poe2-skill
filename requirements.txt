@@ -1,4 +1,4 @@
-# PoE2 듀얼리스트 도우미
+# PoE2-Helper
 #
 # 앱은 Python 3.12 표준 라이브러리 + tkinter 만 사용합니다 (실행에 필요한 외부 패키지 없음).
 # 아래 항목은 Windows .exe 를 만드는 PyInstaller 뿐입니다.

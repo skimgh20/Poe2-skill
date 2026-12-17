@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def release_payload(tag="v9.9.9", size=4, name=updater.ASSET_NAME,
                     url="https://github.com/skimgh20/Poe2-skill/releases/"
-                        "download/v9.9.9/PoE2-Duelist-Helper.exe"):
+                        "download/v9.9.9/PoE2-Helper.exe"):
     return {
         "tag_name": tag,
         "html_url": "https://github.com/skimgh20/Poe2-skill/releases/tag/" + tag,
@@ -89,6 +89,26 @@ class CheckTest(unittest.TestCase):
             opener=opener_returning(release_payload(name="other.zip")))
         self.assertEqual(result.status, "no_release")
 
+    def test_legacy_asset_name_still_found(self):
+        # 이름 교체 전 릴리스(옛 첨부 이름)도 업데이트로 받을 수 있어야 한다.
+        result = updater.check_for_update(
+            "1.1.0",
+            opener=opener_returning(
+                release_payload("v1.2.0", name=updater.LEGACY_ASSET_NAME)))
+        self.assertEqual(result.status, "update")
+
+    def test_new_asset_name_preferred_over_legacy(self):
+        payload = release_payload("v1.2.0", name=updater.LEGACY_ASSET_NAME)
+        payload["assets"].append({
+            "name": updater.ASSET_NAME,
+            "browser_download_url": "https://github.com/skimgh20/Poe2-skill/"
+                                    "releases/download/v1.2.0/PoE2-Helper.exe",
+            "size": 4})
+        result = updater.check_for_update(
+            "1.1.0", opener=opener_returning(payload))
+        self.assertEqual(result.status, "update")
+        self.assertTrue(result.release.asset_url.endswith("PoE2-Helper.exe"))
+
     def test_foreign_download_host_rejected(self):
         result = updater.check_for_update(
             "1.1.0",
@@ -107,7 +127,7 @@ class DownloadTest(unittest.TestCase):
         return updater.ReleaseInfo(
             tag="v9.9.9", version="9.9.9",
             asset_url="https://github.com/skimgh20/Poe2-skill/releases/"
-                      "download/v9.9.9/PoE2-Duelist-Helper.exe",
+                      "download/v9.9.9/PoE2-Helper.exe",
             asset_size=size)
 
     def test_download_ok_and_progress(self):
@@ -138,8 +158,8 @@ class DownloadTest(unittest.TestCase):
 class ReplaceScriptTest(unittest.TestCase):
     def test_script_waits_replaces_restarts(self):
         script = updater.build_replace_script(
-            r"C:\Users\Lee\PoE2-Duelist-Helper.exe",
-            r"C:\Users\Lee\PoE2-Duelist-Helper.exe.update.exe", 1234)
+            r"C:\Users\Lee\PoE2-Helper.exe",
+            r"C:\Users\Lee\PoE2-Helper.exe.update.exe", 1234)
         self.assertIn('set "PID=1234"', script)
         self.assertIn("tasklist", script)
         self.assertIn('move /y "%NEW%" "%CURRENT%"', script)
@@ -181,7 +201,7 @@ class ApplyTest(unittest.TestCase):
         release = updater.ReleaseInfo(
             tag="v9.9.9", version="9.9.9",
             asset_url="https://github.com/skimgh20/Poe2-skill/releases/"
-                      "download/v9.9.9/PoE2-Duelist-Helper.exe",
+                      "download/v9.9.9/PoE2-Helper.exe",
             asset_size=4)
         calls = []
         bat = updater.apply_update(
@@ -208,6 +228,8 @@ class VersionSourceTest(unittest.TestCase):
             self.assertIn("github.ref_name", workflow, rel)
             # 릴리스 첨부 파일 이름은 업데이터가 찾는 이름과 같아야 한다.
             self.assertIn("dist/" + updater.ASSET_NAME, workflow, rel)
+            # 옛 이름으로 업데이트를 찾는 기존 사용자용 복사본도 첨부한다.
+            self.assertIn("dist/" + updater.LEGACY_ASSET_NAME, workflow, rel)
 
     def test_updater_stdlib_only(self):
         import ast

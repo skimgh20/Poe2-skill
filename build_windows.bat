@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal
 
 echo ============================================
-echo  PoE2 듀얼리스트 도우미 - Windows EXE 빌드
+echo  PoE2-Helper - Windows EXE 빌드
 echo ============================================
 
 python --version || goto :error
@@ -19,10 +19,10 @@ python -m pip install --upgrade pip pyinstaller || goto :error
 
 echo.
 echo [3/3] EXE 빌드
-python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Duelist-Helper --add-data "poe2_helper\tree_data.json;poe2_helper" main.py || goto :error
+python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Helper --add-data "poe2_helper\tree_data.json;poe2_helper" main.py || goto :error
 
 echo.
-echo 완료: dist\PoE2-Duelist-Helper.exe
+echo 완료: dist\PoE2-Helper.exe
 pause
 exit /b 0
 

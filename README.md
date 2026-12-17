@@ -1,4 +1,4 @@
-# ⚔️🔮✨ PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스)
+# ⚔️🔮✨ PoE2-Helper
 
 Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀얼리스트**, **위치**, **소서리스** 인기 빌드를
 한 화면에서 보는 **항상 위(Always-on-Top) 미니 오버레이** 데스크톱 앱입니다.
@@ -28,7 +28,9 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 | 💰 시세 확인 | 감정한 아이템을 카카오 거래소(trade2 API)에 조회해 싼 순 매물 가격을 보여줍니다. 버튼을 눌렀을 때만 조회합니다. |
 | ⚖️ 현재 장비와 비교 | 착용 장비를 `Ctrl+C` 한 뒤 `📌 현재 장비로 등록`을 누르면 슬롯별로 저장됩니다(반지는 2개까지). 이후 새 아이템을 감정하면 생명·저항·방어도·무기 DPS 증감이 근거로 뜨고, 맨 위 최종 판정에 반영됩니다. 빌드에 맞아도 지금 것보다 나쁘면 확정으로 뜨지 않으며, 생명·저항이 크게 떨어지면 딜이 올라도 착용을 막습니다. |
 | 🔄 자동 업데이트 | 시작할 때 GitHub Releases 에서 새 버전을 확인합니다. 새 버전이 있으면 투명도 줄의 업데이트 버튼이 금색 `⬆ vX.Y.Z 업데이트` 로 바뀌고, 누르면 새 EXE 를 받아 교체한 뒤 자동으로 다시 켜집니다. 설정(등록 장비·캠페인 체크 등)은 `%APPDATA%` 에 따로 있어 업데이트해도 그대로 남습니다. 버튼을 그냥 누르면 지금 바로 확인합니다. |
-| 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/메뉴 탭/창 크기를 `%APPDATA%\PoE2DuelistHelper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
+| 🎨 테마 | 상단 `🎨 테마` 줄에서 기본 다크/보라/파랑/초록 중 고릅니다. 전부 어두운 테마이고 본문 글자 대비 7:1 이상이라 어떤 테마에서도 잘 읽힙니다. 선택은 설정에 저장됩니다. |
+| ⚫ 까망이 말풍선 | 아이템 감정 칸 구석에 검은 털복숭이 까망이가 떠서 판정 결과를 말풍선으로 말해줍니다(확정 "이거 먹어!", 버림 "버려버려" 등 랜덤). 상단 오른쪽 `⚫ 까망이 ON/OFF` 버튼으로 켜고 끌 수 있고, 설정에 저장됩니다. 끄면 칸이 접혀 감정 칸이 넓어집니다. |
+| 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/메뉴 탭/창 크기/테마/까망이 ON·OFF를 `%APPDATA%\PoE2Helper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
 
 ### 빌드 11종 × 액트 4구간
 
@@ -141,11 +143,11 @@ build_windows.bat
 
 ```bat
 python -m pip install --upgrade pyinstaller
-python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Duelist-Helper main.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --name PoE2-Helper main.py
 ```
 
-결과: `dist\PoE2-Duelist-Helper.exe` (단일 파일, 콘솔 창 없음)
-> EXE 파일 이름과 설정 폴더(`PoE2DuelistHelper`)는 기존 사용자와의 호환을 위해 그대로 두었습니다.
+결과: `dist\PoE2-Helper.exe` (단일 파일, 콘솔 창 없음)
+> 예전 이름(PoE2-Duelist-Helper) 시절 설정 폴더(`PoE2DuelistHelper`)가 있으면 새 폴더(`PoE2Helper`)로 자동 복사해 옵니다. 릴리스에는 옛 이름 EXE 복사본도 함께 첨부해 기존 자동 업데이트가 끊기지 않습니다.
 
 ### GitHub Actions
 
@@ -153,7 +155,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 `.github/workflows/build-exe.yml` 로 복사해 두면 됩니다(파일 내용은 동일).
 
 - `windows-latest` 에서 단위 테스트 → PyInstaller 빌드 → 아티팩트 업로드
-- `v*` 태그 푸시 시 GitHub Release 에 `PoE2-Duelist-Helper.exe` 첨부
+- `v*` 태그 푸시 시 GitHub Release 에 `PoE2-Helper.exe` 첨부(옛 이름 복사본도 함께)
 - `workflow_dispatch` 로 수동 실행 가능(아티팩트만 생성)
 
 ### 새 버전 릴리스하기 (자동 업데이트용)
@@ -163,7 +165,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 1. `__version__` 을 올립니다. (예: `"1.1.0"` → `"1.2.0"`)
 2. 커밋한 뒤 같은 버전으로 태그를 푸시합니다. (예: `git tag v1.2.0 && git push origin v1.2.0`)
 3. CI 가 태그와 `__version__` 이 같은지 검사하고, 테스트·빌드 후
-   GitHub Release 에 `PoE2-Duelist-Helper.exe` 를 첨부합니다.
+   GitHub Release 에 `PoE2-Helper.exe` 를 첨부합니다(옛 이름 복사본도 함께).
 4. 기존 사용자는 다음 실행 때 새 버전을 확인하고 버튼 하나로 업데이트합니다.
 
 > 자동 업데이트가 없는 옛 버전 사용자는 릴리스 페이지에서 한 번만 직접 받아야 합니다.
@@ -176,7 +178,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**221개 테스트 100% 통과** 기준입니다.
+**241개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -242,8 +244,9 @@ poe2-duelist-helper/
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
 │  ├─ updater.py           # 자동 업데이트 (GitHub Releases 조회·다운로드·교체)
+│  ├─ decor.py             # 꾸미기 — 테마 색상(대비 검사) + 까망이 말풍선 문구
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 221개
+├─ tests/                  # unittest 241개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md

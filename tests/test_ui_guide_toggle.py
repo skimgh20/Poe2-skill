@@ -77,7 +77,7 @@ class ViewTabTest(ui_fixture.FakeTkUiTest):
     def test_view_mode_saved(self):
         self.app.set_view("item")
         self.app.on_close()
-        path = os.path.join(self.appdata, "PoE2DuelistHelper", "settings.json")
+        path = os.path.join(self.appdata, "PoE2Helper", "settings.json")
         with open(path, encoding="utf-8") as fh:
             saved = json.load(fh)
         self.assertEqual(saved["view_mode"], "item")

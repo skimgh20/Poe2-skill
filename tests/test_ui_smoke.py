@@ -68,7 +68,7 @@ class UiSmokeTest(unittest.TestCase):
         self.assertEqual(self.app.stage_key, "act1")
         self.assertTrue(self.app.content_text.get().strip())      # 액트 내용 렌더됨
         self.assertIn("아이템 감정", self.app.item_text.get())    # 안내 문구 렌더됨
-        self.assertIn("빌드 도우미", self.root.title())
+        self.assertIn("PoE2-Helper", self.root.title())
         self.assertIn("아크틱", self.root.title())
         self.assertEqual(len(self.app.build_buttons), 4)          # 듀얼리스트 빌드만
 
@@ -136,12 +136,29 @@ class UiSmokeTest(unittest.TestCase):
         self.app.on_class_change()
         self.app.on_close()
         import json
-        path = os.path.join(os.environ["APPDATA"], "PoE2DuelistHelper", "settings.json")
+        path = os.path.join(os.environ["APPDATA"], "PoE2Helper", "settings.json")
         with open(path, "r", encoding="utf-8") as fh:
             saved = json.load(fh)
         self.assertEqual(saved["class_id"], "witch")
         self.assertEqual(saved["build_id"], "minion_infernalist")
         self.assertIn("opacity", saved)
+
+    def test_legacy_settings_folder_migrated(self):
+        # 옛 이름 폴더(PoE2DuelistHelper)의 설정이 새 폴더로 복사돼야 한다.
+        import json
+        legacy_dir = os.path.join(os.environ["APPDATA"], "PoE2DuelistHelper")
+        os.makedirs(legacy_dir, exist_ok=True)
+        with open(os.path.join(legacy_dir, "settings.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"class_id": "witch", "campaign_done": ["a"]}, fh)
+        new_path = os.path.join(os.environ["APPDATA"], "PoE2Helper",
+                                "settings.json")
+        if os.path.exists(new_path):
+            os.remove(new_path)
+        loaded = self.ui._load_settings()
+        self.assertEqual(loaded.get("class_id"), "witch")
+        self.assertEqual(loaded.get("campaign_done"), ["a"])
+        self.assertTrue(os.path.exists(new_path))
 
     def test_stage_switch_updates_content(self):
         self.app.select_stage("act5_6")
@@ -206,6 +223,31 @@ class UiSmokeTest(unittest.TestCase):
         self.root._clip = "아이템 희귀도: 희귀\n--------\n???"
         self.app._poll_clipboard()
         self.assertIsNone(self.app.last_eval)
+
+    def test_register_gear_and_compare(self):
+        # 착용 갑옷 등록 → 새 갑옷 감정 시 비교가 같이 뜬다.
+        self.app.evaluate_text(samples.KO_BODY)
+        self.app.on_register_gear()
+        self.assertIn("body", self.app.current_gear)
+        self.assertIn("갑옷", self.app.gear_label.options.get("text", ""))
+        self.assertIn("지금 낀 장비", self.app.item_text.get())
+        weaker = samples.KO_BODY.replace("최대 생명력 +95", "최대 생명력 +30")
+        self.app.evaluate_text(weaker)
+        self.assertIn("⚖️ 지금 낀 장비와 비교", self.app.item_text.get())
+        self.assertIn("생명 -65", self.app.item_text.get())
+
+    def test_gear_survives_restart_and_close(self):
+        self.app.evaluate_text(samples.KO_BODY)
+        self.app.on_register_gear()
+        self.app.settings["campaign_done"] = ["x"]
+        self.app.on_close()
+        app2 = self.ui.DuelistHelperApp(fake_tk.Tk())
+        try:
+            self.assertIn("body", app2.current_gear)
+            # 종료 저장이 다른 설정(캠페인 체크)을 지우지 않는다.
+            self.assertEqual(app2.settings.get("campaign_done"), ["x"])
+        finally:
+            app2.on_close()
 
     def test_topmost_and_opacity(self):
         self.app.topmost_var.set(False)

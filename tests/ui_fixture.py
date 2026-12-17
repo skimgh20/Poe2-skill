@@ -93,13 +93,13 @@ class FakeTkUiTest(unittest.TestCase):
         return _TestHotkey
     def settings_file(self):
         import json
-        path = os.path.join(self.appdata, "PoE2DuelistHelper", "settings.json")
+        path = os.path.join(self.appdata, "PoE2Helper", "settings.json")
         with open(path, "r", encoding="utf-8") as fh:
             return json.load(fh)
 
     def write_settings(self, data):
         import json
-        folder = os.path.join(self.appdata, "PoE2DuelistHelper")
+        folder = os.path.join(self.appdata, "PoE2Helper")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "settings.json"), "w", encoding="utf-8") as fh:
             json.dump(data, fh)

@@ -16,7 +16,7 @@ def make_release(tag="v9.9.9"):
     return updater.ReleaseInfo(
         tag=tag, version=tag.lstrip("v"),
         asset_url="https://github.com/skimgh20/Poe2-skill/releases/"
-                  f"download/{tag}/PoE2-Duelist-Helper.exe",
+                  f"download/{tag}/PoE2-Helper.exe",
         asset_size=4)
 
 

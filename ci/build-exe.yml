@@ -1,4 +1,4 @@
-# PoE2 듀얼리스트 도우미 — Windows EXE 빌드 워크플로
+# PoE2-Helper — Windows EXE 빌드 워크플로
 #
 # 사용법
 #  1) GitHub Actions 는 .github/workflows/ 아래 파일만 실행합니다.
@@ -80,30 +80,32 @@ jobs:
       - name: Make icon
         run: python scripts/make_icon.py
 
-      - name: Build PoE2-Duelist-Helper.exe
+      - name: Build PoE2-Helper.exe
         run: >
           python -m PyInstaller
           --noconfirm --clean
           --onefile
           --windowed
           --noconsole
-          --name PoE2-Duelist-Helper
+          --name PoE2-Helper
           --icon app.ico
           --add-data "poe2_helper/tree_data.json;poe2_helper"
           main.py
 
       - name: Verify executable
         run: |
-          if (-not (Test-Path "dist/PoE2-Duelist-Helper.exe")) {
-            throw "빌드 결과 dist/PoE2-Duelist-Helper.exe 가 없습니다."
+          if (-not (Test-Path "dist/PoE2-Helper.exe")) {
+            throw "빌드 결과 dist/PoE2-Helper.exe 가 없습니다."
           }
-          Get-Item "dist/PoE2-Duelist-Helper.exe" | Format-List Name, Length, LastWriteTime
+          Get-Item "dist/PoE2-Helper.exe" | Format-List Name, Length, LastWriteTime
+          # 옛 이름(PoE2-Duelist-Helper.exe)으로 업데이트를 찾는 기존 사용자용 복사본
+          Copy-Item "dist/PoE2-Helper.exe" "dist/PoE2-Duelist-Helper.exe"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PoE2-Duelist-Helper-windows
-          path: dist/PoE2-Duelist-Helper.exe
+          name: PoE2-Helper-windows
+          path: dist/PoE2-Helper.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -111,7 +113,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/PoE2-Duelist-Helper.exe
+          files: |
+            dist/PoE2-Helper.exe
+            dist/PoE2-Duelist-Helper.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
         env:

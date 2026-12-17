@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스) — 실행 진입점.
+"""PoE2-Helper — 실행 진입점.
 
 사용법::
 
@@ -7,7 +7,7 @@
 
 PyInstaller 빌드::
 
-    pyinstaller --onefile --windowed --name PoE2-Duelist-Helper main.py
+    pyinstaller --onefile --windowed --name PoE2-Helper main.py
 """
 
 import os

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스) — Windows 오버레이 UI (tkinter 표준 라이브러리만 사용).
+"""PoE2-Helper — Windows 오버레이 UI (tkinter 표준 라이브러리만 사용).
 
 구성
 ----
@@ -13,6 +13,9 @@
   게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
 * 시작할 때 GitHub Releases 에서 새 버전을 확인하고, 있으면 업데이트 버튼이
   금색으로 바뀐다. 누르면 새 EXE 를 받아 교체·재시작한다(updater.py).
+* 꾸미기: 상단에서 테마 색상(기본 다크/보라/파랑/초록)을 고를 수 있고,
+  아이템 칸 구석의 까망이가 판정 결과를 말풍선으로 말해준다.
+  까망이는 상단 토글 버튼으로 켜고 끌 수 있다. 둘 다 설정에 저장된다.
 
 이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
 동작한다. 파서/평가/텍스트 조립 로직은 별도 모듈에 있어 tkinter 없이 테스트된다.
@@ -21,7 +24,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import shutil
 import threading
 import webbrowser
 import tkinter as tk
@@ -29,13 +34,13 @@ from tkinter import font as tkfont
 from typing import List, Optional, Tuple
 
 from . import __version__
-from . import campaign, compare, data, trade, tree as tree_mod
+from . import campaign, compare, data, decor, trade, tree as tree_mod
 from . import evaluate as evaluator
 from . import hotkey as hotkeys
 from . import items, present, samples, updater
 from .evaluate import Evaluation
 
-# --- 팔레트 ---------------------------------------------------------------
+# --- 팔레트 (기본 다크 테마 값 — 실제 색은 decor.THEMES 에서 고른다) --------
 BG = "#111318"
 BG_PANEL = "#171A21"
 BG_ALT = "#1E222B"
@@ -49,7 +54,7 @@ GREEN = "#6FD08C"
 YELLOW = "#E0B84A"
 ORANGE = "#E08A5A"
 
-APP_TITLE = "PoE2 빌드 도우미 (듀얼리스트 · 위치 · 소서리스)"
+APP_TITLE = "PoE2-Helper"
 POLL_MS = 500
 HOTKEY_POLL_MS = 100      # 전역 F9 감지 큐를 확인하는 주기
 EVAL_ON_TEXT = "🔍 감별 ON (F9)"
@@ -60,14 +65,28 @@ VIEW_TABS = (("build", "📖 빌드"), ("item", "🎯 아이템"), ("tree", "�
 VIEW_MODES = tuple(key for key, _label in VIEW_TABS)
 
 
+SETTINGS_FOLDER = "PoE2Helper"
+# 이름 바꾸기 전(PoE2-Duelist-Helper 시절) 설정 폴더 — 있으면 새 폴더로 옮긴다.
+LEGACY_SETTINGS_FOLDER = "PoE2DuelistHelper"
+
+
 def _settings_path() -> str:
     base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
-    folder = os.path.join(base, "PoE2DuelistHelper")
+    folder = os.path.join(base, SETTINGS_FOLDER)
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError:
         return ""
-    return os.path.join(folder, "settings.json")
+    path = os.path.join(folder, "settings.json")
+    if not os.path.exists(path):
+        # 옛 이름 폴더에 설정이 있으면 복사해 온다(등록 장비·체크 유지).
+        legacy = os.path.join(base, LEGACY_SETTINGS_FOLDER, "settings.json")
+        if os.path.exists(legacy):
+            try:
+                shutil.copyfile(legacy, path)
+            except OSError:
+                pass
+    return path
 
 
 def _load_settings() -> dict:
@@ -141,6 +160,11 @@ class DuelistHelperApp:
         self._guide_height = 0
         self.hotkey: Optional[hotkeys.GlobalHotkey] = None
         # 자동 업데이트 상태 — 새 버전이 확인되면 release 가 채워진다.
+        # 꾸미기 — 테마 색상과 까망이 말풍선. 둘 다 설정에 저장돼 유지된다.
+        self.theme_id = decor.normalize_theme(self.settings.get("theme"))
+        self.c = decor.theme_colors(self.theme_id)
+        self.kkamang_on = bool(self.settings.get("kkamang_on", True))
+        self._text_widgets: List[Tuple[tk.Text, int]] = []
         self._update_release: Optional[updater.ReleaseInfo] = None
         self._update_busy = False
         self._update_progress_pct = -1
@@ -169,11 +193,11 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 창 설정
     def _init_window(self) -> None:
         self.root.title(APP_TITLE)
-        self.root.configure(bg=BG)
+        self.root.configure(bg=self.c["bg"])
         self.root.geometry(self.settings.get("geometry") or "500x900")
         self.root.minsize(440, 520)
         try:
-            self.root.iconname("PoE2 Helper")
+            self.root.iconname("PoE2-Helper")
         except tk.TclError:
             pass
 
@@ -185,7 +209,7 @@ class DuelistHelperApp:
 
     # ------------------------------------------------------------------ 전체 UI
     def _build_full_ui(self) -> None:
-        self.full = tk.Frame(self.root, bg=BG)
+        self.full = tk.Frame(self.root, bg=self.c["bg"])
         self.full.pack(fill="both", expand=True)
         self.full.columnconfigure(0, weight=1)
         self.full.rowconfigure(5, weight=2)
@@ -205,27 +229,27 @@ class DuelistHelperApp:
     def _button(self, parent, text, command, *, width=None, font_size=9, pad=4):
         btn = tk.Button(
             parent, text=text, command=command, font=(self.family, font_size),
-            bg=BG_ALT, fg=TEXT, activebackground=GOLD, activeforeground=BG,
-            relief="flat", bd=0, highlightthickness=1, highlightbackground=BG_ALT,
-            highlightcolor=GOLD, padx=8, pady=pad, cursor="hand2",
+            bg=self.c["alt"], fg=self.c["text"], activebackground=self.c["accent"], activeforeground=self.c["bg"],
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=self.c["alt"],
+            highlightcolor=self.c["accent"], padx=8, pady=pad, cursor="hand2",
         )
         if width:
             btn.configure(width=width)
         return btn
 
     def _make_top_bar(self, parent) -> None:
-        bar = tk.Frame(parent, bg=BG_PANEL)
+        bar = tk.Frame(parent, bg=self.c["panel"])
         bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
         bar.columnconfigure(0, weight=1)
 
-        title = tk.Label(bar, text=APP_TITLE, bg=BG_PANEL, fg=GOLD,
+        title = tk.Label(bar, text=APP_TITLE, bg=self.c["panel"], fg=self.c["accent"],
                          font=(self.family, 13, "bold"), anchor="w")
         title.grid(row=0, column=0, sticky="w", padx=(8, 4), pady=6)
 
         pin = tk.Checkbutton(
             bar, text="📌 항상 위", variable=self.topmost_var, command=self._apply_topmost,
-            bg=BG_PANEL, fg=TEXT_SOFT, activebackground=BG_PANEL, activeforeground=GOLD,
-            selectcolor=BG_ALT, font=(self.family, 9), bd=0, highlightthickness=0,
+            bg=self.c["panel"], fg=self.c["soft"], activebackground=self.c["panel"], activeforeground=self.c["accent"],
+            selectcolor=self.c["alt"], font=(self.family, 9), bd=0, highlightthickness=0,
             cursor="hand2",
         )
         pin.grid(row=0, column=1, padx=4)
@@ -236,16 +260,16 @@ class DuelistHelperApp:
         # 한 번에 감별 ON/OFF — 맨 위에 폭을 꽉 채운 버튼으로 두어 바로 누를 수 있게.
         self.eval_toggle_btn = tk.Button(
             bar, text=EVAL_ON_TEXT, command=self.toggle_eval,
-            font=(self.family, 10, "bold"), bg=GOLD, fg=BG,
-            activebackground=GOLD_LIGHT, activeforeground=BG, relief="flat", bd=0,
-            highlightthickness=1, highlightbackground=GOLD_LIGHT, highlightcolor=GOLD_LIGHT,
+            font=(self.family, 10, "bold"), bg=self.c["accent"], fg=self.c["bg"],
+            activebackground=self.c["accent_light"], activeforeground=self.c["bg"], relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=self.c["accent_light"], highlightcolor=self.c["accent_light"],
             padx=8, pady=6, cursor="hand2",
         )
         self.eval_toggle_btn.grid(row=1, column=0, columnspan=3, sticky="ew",
                                   padx=8, pady=(0, 6))
 
         # 메뉴 탭 — 빌드 / 아이템 / 둘 다. 하나만 보면 창이 작아진다.
-        tabs = tk.Frame(bar, bg=BG_PANEL)
+        tabs = tk.Frame(bar, bg=self.c["panel"])
         tabs.grid(row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(0, 8))
         self.view_buttons = {}
         for i, (key, label) in enumerate(VIEW_TABS):
@@ -255,25 +279,77 @@ class DuelistHelperApp:
             btn.grid(row=0, column=i, sticky="ew", padx=2)
             self.view_buttons[key] = btn
 
+        self._make_decor_row(bar)
+
+    def _make_decor_row(self, bar) -> None:
+        """테마 고르기 + 까망이 켜기/끄기 줄 — 상단에 눈에 띄게 둔다."""
+        row = tk.Frame(bar, bg=self.c["panel"])
+        row.grid(row=3, column=0, columnspan=3, sticky="ew", padx=8, pady=(0, 8))
+        tk.Label(row, text="🎨 테마", bg=self.c["panel"], fg=self.c["dim"],
+                 font=(self.family, 9)).pack(side="left", padx=(2, 4))
+        self.theme_buttons = {}
+        for theme_id in decor.THEME_IDS:
+            btn = self._button(row, decor.theme_label(theme_id),
+                               lambda t=theme_id: self.set_theme(t),
+                               font_size=8, pad=2)
+            btn.pack(side="left", padx=2)
+            self.theme_buttons[theme_id] = btn
+        # 까망이 토글 — 친구가 싫어할 수도 있어서 크게, 바로 보이게 둔다.
+        self.kkamang_btn = tk.Button(
+            row, text="", command=self.toggle_kkamang,
+            font=(self.family, 9, "bold"), relief="flat", bd=0,
+            highlightthickness=1, padx=10, pady=3, cursor="hand2")
+        self.kkamang_btn.pack(side="right", padx=2)
+        self._paint_decor_buttons()
+
+    def _paint_decor_buttons(self) -> None:
+        for theme_id, btn in getattr(self, "theme_buttons", {}).items():
+            try:
+                if theme_id == self.theme_id:
+                    btn.configure(bg=self.c["accent"], fg=self.c["bg"],
+                                  highlightbackground=self.c["accent_light"])
+                else:
+                    btn.configure(bg=self.c["alt"], fg=self.c["text"],
+                                  highlightbackground=self.c["alt"])
+            except Exception:
+                pass
+        btn = getattr(self, "kkamang_btn", None)
+        if btn is not None:
+            try:
+                if self.kkamang_on:
+                    btn.configure(text="⚫ 까망이 ON", bg=self.c["accent"],
+                                  fg=self.c["bg"],
+                                  highlightbackground=self.c["accent_light"],
+                                  activebackground=self.c["accent_light"],
+                                  activeforeground=self.c["bg"])
+                else:
+                    btn.configure(text="⚫ 까망이 OFF", bg=self.c["alt"],
+                                  fg=self.c["dim"],
+                                  highlightbackground=self.c["border"],
+                                  activebackground=self.c["alt"],
+                                  activeforeground=self.c["text"])
+            except Exception:
+                pass
+
     def _make_opacity_row(self, parent) -> None:
-        row = tk.Frame(parent, bg=BG)
+        row = tk.Frame(parent, bg=self.c["bg"])
         row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
         row.columnconfigure(1, weight=1)
 
-        tk.Label(row, text="투명도", bg=BG, fg=DIM, font=(self.family, 9)).grid(row=0, column=0, sticky="w")
-        self.opacity_label = tk.Label(row, text=f"{self.opacity_var.get()}%", bg=BG, fg=GOLD_LIGHT,
+        tk.Label(row, text="투명도", bg=self.c["bg"], fg=self.c["dim"], font=(self.family, 9)).grid(row=0, column=0, sticky="w")
+        self.opacity_label = tk.Label(row, text=f"{self.opacity_var.get()}%", bg=self.c["bg"], fg=self.c["accent_light"],
                                       font=(self.family, 9, "bold"), width=5, anchor="e")
         self.opacity_label.grid(row=0, column=2, sticky="e")
 
         scale = tk.Scale(
             row, from_=60, to=100, orient="horizontal", variable=self.opacity_var,
-            command=self._apply_opacity, showvalue=0, bg=BG, fg=TEXT,
-            troughcolor=BG_ALT, activebackground=GOLD, highlightthickness=0, bd=0,
+            command=self._apply_opacity, showvalue=0, bg=self.c["bg"], fg=self.c["text"],
+            troughcolor=self.c["alt"], activebackground=self.c["accent"], highlightthickness=0, bd=0,
             sliderrelief="flat", sliderlength=18, width=10,
         )
         scale.grid(row=0, column=1, sticky="ew", padx=8)
 
-        self.hotkey_label = tk.Label(row, text="⌨ F9", bg=BG, fg=DIM,
+        self.hotkey_label = tk.Label(row, text="⌨ F9", bg=self.c["bg"], fg=self.c["dim"],
                                      font=(self.family, 8))
         self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
 
@@ -284,7 +360,7 @@ class DuelistHelperApp:
 
 
     def _make_class_selector(self, parent) -> None:
-        box = tk.LabelFrame(parent, text=" 직업 ", bg=BG_PANEL, fg=GOLD,
+        box = tk.LabelFrame(parent, text=" 직업 ", bg=self.c["panel"], fg=self.c["accent"],
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
         box.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
@@ -297,9 +373,9 @@ class DuelistHelperApp:
             rb = tk.Radiobutton(
                 box, variable=self.class_var, value=key, command=self.on_class_change,
                 text=label, indicatoron=False,
-                bg=BG_ALT, fg=TEXT, activebackground=BG_ALT, activeforeground=GOLD,
-                selectcolor=BG_ALT, font=(self.family, 10, "bold"), anchor="center",
-                bd=0, highlightthickness=1, highlightbackground=BG_ALT,
+                bg=self.c["alt"], fg=self.c["text"], activebackground=self.c["alt"], activeforeground=self.c["accent"],
+                selectcolor=self.c["alt"], font=(self.family, 10, "bold"), anchor="center",
+                bd=0, highlightthickness=1, highlightbackground=self.c["alt"],
                 cursor="hand2", padx=10, pady=5,
             )
             rb.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
@@ -309,9 +385,9 @@ class DuelistHelperApp:
     def _paint_class_buttons(self) -> None:
         for key, btn in getattr(self, "class_buttons", {}).items():
             if key == self.class_id:
-                btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+                btn.configure(bg=self.c["accent"], fg=self.c["bg"], highlightbackground=self.c["accent_light"])
             else:
-                btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT)
+                btn.configure(bg=self.c["alt"], fg=self.c["text"], highlightbackground=self.c["alt"])
 
     def _clear_children(self, frame) -> None:
         """프레임의 자식 위젯을 모두 없앤다.
@@ -327,7 +403,7 @@ class DuelistHelperApp:
                 pass
 
     def _make_build_selector(self, parent) -> None:
-        box = tk.LabelFrame(parent, text=" 빌드 ", bg=BG_PANEL, fg=GOLD,
+        box = tk.LabelFrame(parent, text=" 빌드 ", bg=self.c["panel"], fg=self.c["accent"],
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
         box.grid(row=3, column=0, sticky="ew", padx=10, pady=4)
@@ -345,16 +421,16 @@ class DuelistHelperApp:
             rb = tk.Radiobutton(
                 box, variable=self.build_var, value=build["id"], command=self.on_build_change,
                 text=f"{build['name']}  ·  {build['ascendancy']}\n     {build['tagline']}",
-                bg=BG_PANEL, fg=TEXT, activebackground=BG_ALT, activeforeground=GOLD,
-                selectcolor=BG_ALT, font=(self.family, 9), anchor="w", justify="left",
-                bd=0, highlightthickness=1, highlightbackground=BG_PANEL,
+                bg=self.c["panel"], fg=self.c["text"], activebackground=self.c["alt"], activeforeground=self.c["accent"],
+                selectcolor=self.c["alt"], font=(self.family, 9), anchor="w", justify="left",
+                bd=0, highlightthickness=1, highlightbackground=self.c["panel"],
                 cursor="hand2", padx=10, pady=3,
             )
             rb.grid(row=i, column=0, sticky="ew", padx=6, pady=1)
             self.build_buttons[build["id"]] = rb
 
     def _make_stage_tabs(self, parent) -> None:
-        wrap = tk.Frame(parent, bg=BG)
+        wrap = tk.Frame(parent, bg=self.c["bg"])
         wrap.grid(row=4, column=0, sticky="ew", padx=10, pady=(2, 4))
         self.stage_wrap = wrap
         for c in range(4):
@@ -364,8 +440,8 @@ class DuelistHelperApp:
         for i, (key, label, rng) in enumerate(present.stage_choices()):
             btn = tk.Button(
                 wrap, text=f"{label}\n{rng}", command=lambda k=key: self.select_stage(k),
-                bg=BG_ALT, fg=TEXT, activebackground=GOLD, activeforeground=BG,
-                relief="flat", bd=0, highlightthickness=1, highlightbackground=BG_ALT,
+                bg=self.c["alt"], fg=self.c["text"], activebackground=self.c["accent"], activeforeground=self.c["bg"],
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=self.c["alt"],
                 font=(self.family, 8), padx=2, pady=3, cursor="hand2", wraplength=105,
             )
             btn.grid(row=0, column=i, sticky="ew", padx=2)
@@ -373,16 +449,17 @@ class DuelistHelperApp:
 
     def _make_text(self, parent, height: int, font_size: int = 9):
         """(프레임, 텍스트 위젯)을 돌려준다. 프레임을 부모에 grid 해서 쓴다."""
-        frame = tk.Frame(parent, bg=BG_PANEL)
+        frame = tk.Frame(parent, bg=self.c["panel"])
         text = tk.Text(
-            frame, height=height, wrap="word", bg=BG_PANEL, fg=TEXT,
-            insertbackground=GOLD, relief="flat", bd=0, padx=14, pady=10,
+            frame, height=height, wrap="word", bg=self.c["panel"], fg=self.c["text"],
+            insertbackground=self.c["accent"], relief="flat", bd=0, padx=14, pady=10,
             spacing1=1, spacing3=2, font=(self.family, font_size),
-            selectbackground=GOLD, selectforeground=BG, cursor="arrow",
+            selectbackground=self.c["accent"], selectforeground=self.c["bg"], cursor="arrow",
         )
         sb = tk.Scrollbar(frame, orient="vertical", command=text.yview,
-                          bg=BG_ALT, troughcolor=BG_DEEP, activebackground=GOLD,
+                          bg=self.c["alt"], troughcolor=self.c["deep"], activebackground=self.c["accent"],
                           bd=0, highlightthickness=0, width=10)
+        self._text_widgets.append((text, font_size))
         text.configure(yscrollcommand=sb.set)
         text.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
@@ -394,24 +471,24 @@ class DuelistHelperApp:
 
     def _configure_tags(self, widget: tk.Text, size: int) -> None:
         f = self.family
-        widget.tag_configure("h1", foreground=GOLD, font=(f, size + 4, "bold"), spacing1=2, spacing3=4)
-        widget.tag_configure("sub", foreground=TEXT_SOFT, font=(f, size))
-        widget.tag_configure("h2", foreground=GOLD_LIGHT, font=(f, size + 2, "bold"),
+        widget.tag_configure("h1", foreground=self.c["accent"], font=(f, size + 4, "bold"), spacing1=2, spacing3=4)
+        widget.tag_configure("sub", foreground=self.c["soft"], font=(f, size))
+        widget.tag_configure("h2", foreground=self.c["accent_light"], font=(f, size + 2, "bold"),
                              spacing1=8, spacing3=3)
-        widget.tag_configure("h3", foreground=GOLD, font=(f, size, "bold"), spacing1=6, spacing3=2)
-        widget.tag_configure("body", foreground=TEXT, font=(f, size), lmargin1=2, lmargin2=2)
-        widget.tag_configure("body_bullet", foreground=TEXT, font=(f, size), lmargin1=10, lmargin2=22)
-        widget.tag_configure("skill", foreground="#FFFFFF", font=(f, size, "bold"), lmargin1=8, lmargin2=20)
-        widget.tag_configure("supp", foreground="#9FB4CC", font=(f, size - 1), lmargin1=22, lmargin2=32)
-        widget.tag_configure("note", foreground=DIM, font=(f, size - 1), lmargin1=22, lmargin2=30)
-        widget.tag_configure("dim", foreground=DIM, font=(f, size - 1))
+        widget.tag_configure("h3", foreground=self.c["accent"], font=(f, size, "bold"), spacing1=6, spacing3=2)
+        widget.tag_configure("body", foreground=self.c["text"], font=(f, size), lmargin1=2, lmargin2=2)
+        widget.tag_configure("body_bullet", foreground=self.c["text"], font=(f, size), lmargin1=10, lmargin2=22)
+        widget.tag_configure("skill", foreground=self.c["skill"], font=(f, size, "bold"), lmargin1=8, lmargin2=20)
+        widget.tag_configure("supp", foreground=self.c["supp"], font=(f, size - 1), lmargin1=22, lmargin2=32)
+        widget.tag_configure("note", foreground=self.c["dim"], font=(f, size - 1), lmargin1=22, lmargin2=30)
+        widget.tag_configure("dim", foreground=self.c["dim"], font=(f, size - 1))
         widget.tag_configure("gap", font=(f, 3))
-        widget.tag_configure("footer", foreground="#6E747E", font=(f, size - 2), spacing1=4)
-        widget.tag_configure("warn", foreground=ORANGE, font=(f, size), lmargin1=10, lmargin2=20)
-        widget.tag_configure("verdict_good", foreground=GREEN, font=(f, size + 3, "bold"), spacing1=3)
-        widget.tag_configure("verdict_ok", foreground="#A8D8A8", font=(f, size + 3, "bold"), spacing1=3)
-        widget.tag_configure("verdict_mid", foreground=YELLOW, font=(f, size + 3, "bold"), spacing1=3)
-        widget.tag_configure("verdict_bad", foreground="#C9A05C", font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("footer", foreground=self.c["footer"], font=(f, size - 2), spacing1=4)
+        widget.tag_configure("warn", foreground=self.c["warn"], font=(f, size), lmargin1=10, lmargin2=20)
+        widget.tag_configure("verdict_good", foreground=self.c["good"], font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_ok", foreground=self.c["ok"], font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_mid", foreground=self.c["mid"], font=(f, size + 3, "bold"), spacing1=3)
+        widget.tag_configure("verdict_bad", foreground=self.c["bad"], font=(f, size + 3, "bold"), spacing1=3)
 
     def _bind_wheel(self, widget: tk.Text) -> None:
         def on_wheel(event):
@@ -425,7 +502,7 @@ class DuelistHelperApp:
         widget.bind("<Button-5>", lambda e: widget.yview_scroll(3, "units"))
 
     def _make_content(self, parent) -> None:
-        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
+        wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1, highlightbackground=self.c["border"])
         wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
         self.content_wrap = wrap
         wrap.rowconfigure(0, weight=1)
@@ -436,23 +513,23 @@ class DuelistHelperApp:
         text.configure(state="disabled")
 
     def _make_item_panel(self, parent) -> None:
-        wrap = tk.Frame(parent, bg=BG)
+        wrap = tk.Frame(parent, bg=self.c["bg"])
         wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=(4, 4))
-        wrap.rowconfigure(2, weight=1)
+        wrap.rowconfigure(3, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.item_panel = wrap          # 감별 OFF 때 grid_remove 로 접는다
 
-        head = tk.Frame(wrap, bg=BG)
+        head = tk.Frame(wrap, bg=self.c["bg"])
         head.grid(row=0, column=0, sticky="ew", pady=(4, 3))
         head.columnconfigure(1, weight=1)
 
-        tk.Label(head, text="🎯 아이템 감정", bg=BG, fg=GOLD,
+        tk.Label(head, text="🎯 아이템 감정", bg=self.c["bg"], fg=self.c["accent"],
                  font=(self.family, 10, "bold")).grid(row=0, column=0, sticky="w")
 
         auto = tk.Checkbutton(
             head, text="자동 감지 (Ctrl+C)", variable=self.auto_clip_var,
-            command=self._on_auto_toggle, bg=BG, fg=TEXT_SOFT,
-            activebackground=BG, activeforeground=GOLD, selectcolor=BG_ALT,
+            command=self._on_auto_toggle, bg=self.c["bg"], fg=self.c["soft"],
+            activebackground=self.c["bg"], activeforeground=self.c["accent"], selectcolor=self.c["alt"],
             font=(self.family, 9), bd=0, highlightthickness=0, cursor="hand2",
         )
         auto.grid(row=0, column=1, sticky="w", padx=8)
@@ -467,11 +544,11 @@ class DuelistHelperApp:
         clear.grid(row=0, column=5, padx=2)
 
         # 현재 장비 등록 줄 — 창을 키우지 않고 감정 칸 위 한 줄만 쓴다.
-        gear_row = tk.Frame(wrap, bg=BG)
+        gear_row = tk.Frame(wrap, bg=self.c["bg"])
         gear_row.grid(row=1, column=0, sticky="ew", pady=(0, 3))
         gear_row.columnconfigure(0, weight=1)
         self.gear_label = tk.Label(
-            gear_row, text="", bg=BG, fg=TEXT_SOFT, font=(self.family, 8),
+            gear_row, text="", bg=self.c["bg"], fg=self.c["soft"], font=(self.family, 8),
             anchor="w", justify="left")
         self.gear_label.grid(row=0, column=0, sticky="ew")
         register = self._button(gear_row, "📌 현재 장비로 등록",
@@ -482,8 +559,10 @@ class DuelistHelperApp:
         gear_clear.grid(row=0, column=2, padx=2)
         self._refresh_gear_label()
 
-        box = tk.Frame(wrap, bg=BG_PANEL, highlightthickness=1, highlightbackground="#262B36")
-        box.grid(row=2, column=0, sticky="nsew", pady=(0, 2))
+        self._make_kkamang_strip(wrap)
+
+        box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1, highlightbackground=self.c["border"])
+        box.grid(row=3, column=0, sticky="nsew", pady=(0, 2))
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         frame, text = self._make_text(box, height=13, font_size=9)
@@ -491,21 +570,169 @@ class DuelistHelperApp:
         self.item_text = text
         text.configure(state="disabled")
 
+    # ------------------------------------------------------------------ 까망이 말풍선
+    def _make_kkamang_strip(self, wrap) -> None:
+        """아이템 칸 구석의 작은 까망이 + 말풍선. 창 크기는 그대로고
+        감정 칸이 그만큼 줄어든다. 끄면 칸이 접혀 공간이 돌아온다."""
+        strip = tk.Frame(wrap, bg=self.c["bg"])
+        strip.grid(row=2, column=0, sticky="ew", pady=(0, 3))
+        self.kkamang_strip = strip
+        self.kkamang_canvas = tk.Canvas(
+            strip, width=44, height=44, bg=self.c["bg"],
+            highlightthickness=0, bd=0)
+        self.kkamang_canvas.pack(side="left", padx=(2, 4))
+        # 말풍선은 테마와 상관없이 흰 바탕에 검은 글자 — 제일 잘 읽힌다.
+        self.kkamang_bubble = tk.Label(
+            strip, text=decor.KKAMANG_IDLE, bg="#FFFFFF", fg="#111318",
+            font=(self.family, 10, "bold"), padx=10, pady=5,
+            relief="flat", bd=0, anchor="w", justify="left", wraplength=300)
+        self.kkamang_bubble.pack(side="left", pady=4)
+        self._draw_kkamang()
+        self._apply_kkamang_visibility()
+
+    def _draw_kkamang(self) -> None:
+        """검은 털복숭이 까망이를 캔버스 도형으로 그린다(외부 파일 없음)."""
+        canvas = getattr(self, "kkamang_canvas", None)
+        if canvas is None:
+            return
+        try:
+            canvas.configure(bg=self.c["bg"])
+            canvas.delete("all")
+            cx, cy, r = 22, 22, 15
+            # 털 — 둘레에 작은 원을 빙 둘러 복슬복슬하게
+            for i in range(18):
+                ang = 2 * math.pi * i / 18
+                x = cx + (r - 2) * math.cos(ang)
+                y = cy + (r - 2) * math.sin(ang)
+                canvas.create_oval(x - 5, y - 5, x + 5, y + 5,
+                                   fill="#0A0A0C", outline="#2E2E33")
+            canvas.create_oval(cx - r, cy - r, cx + r, cy + r,
+                               fill="#0A0A0C", outline="#2E2E33")
+            # 눈 — 흰 눈알에 검은 눈동자
+            for dx in (-6, 6):
+                canvas.create_oval(cx + dx - 4, cy - 6, cx + dx + 4, cy + 3,
+                                   fill="#FFFFFF", outline="")
+                canvas.create_oval(cx + dx - 2, cy - 4, cx + dx + 2, cy + 1,
+                                   fill="#0A0A0C", outline="")
+            # 입
+            canvas.create_line(cx - 3, cy + 7, cx + 3, cy + 7,
+                               fill="#FFFFFF", width=2)
+        except Exception:
+            pass
+
+    def _apply_kkamang_visibility(self) -> None:
+        strip = getattr(self, "kkamang_strip", None)
+        if strip is None:
+            return
+        try:
+            if self.kkamang_on:
+                strip.grid()
+            else:
+                strip.grid_remove()
+        except Exception:
+            pass
+        self._paint_decor_buttons()
+
+    def toggle_kkamang(self) -> None:
+        self.set_kkamang(not self.kkamang_on)
+
+    def set_kkamang(self, on: bool) -> None:
+        self.kkamang_on = bool(on)
+        self.settings["kkamang_on"] = self.kkamang_on
+        _save_settings(self.settings)
+        self._apply_kkamang_visibility()
+        self._set_status("⚫ 까망이 켰어" if self.kkamang_on
+                         else "⚫ 까망이 껐어 — 말풍선이 안 떠")
+
+    def _kkamang_say(self, text: str) -> None:
+        if not self.kkamang_on:
+            return
+        bubble = getattr(self, "kkamang_bubble", None)
+        if bubble is not None:
+            try:
+                bubble.configure(text=text)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------ 테마
+    def set_theme(self, theme_id: str) -> None:
+        theme_id = decor.normalize_theme(theme_id)
+        if theme_id == self.theme_id:
+            self._paint_decor_buttons()
+            return
+        old = self.c
+        self.theme_id = theme_id
+        self.c = decor.theme_colors(theme_id)
+        # 이미 만들어진 위젯들의 색을 옛 팔레트 → 새 팔레트로 갈아입힌다.
+        remap = {old[key].lower(): self.c[key] for key in old}
+        self._repaint_widgets(self.root, remap)
+        for widget, size in self._text_widgets:
+            try:
+                self._configure_tags(widget, size)
+            except Exception:
+                pass
+        self._draw_kkamang()
+        if self.view_mode == "tree":
+            self._draw_tree()
+        self._paint_class_buttons()
+        self._paint_view_buttons()
+        self._paint_eval_buttons()
+        self._paint_decor_buttons()
+        self.refresh_stage()
+        self.settings["theme"] = theme_id
+        _save_settings(self.settings)
+        self._set_status(f"🎨 테마: {decor.theme_label(theme_id)}")
+
+    _COLOR_OPTIONS = (
+        "bg", "fg", "background", "foreground", "activebackground",
+        "activeforeground", "selectcolor", "highlightbackground",
+        "highlightcolor", "troughcolor", "insertbackground",
+        "selectbackground", "selectforeground",
+    )
+
+    def _repaint_widgets(self, widget, remap) -> None:
+        try:
+            current = widget.configure()
+        except Exception:
+            current = None
+        if isinstance(current, dict):
+            options = {name: (value[-1] if isinstance(value, (list, tuple))
+                              else value)
+                       for name, value in current.items()}
+        else:
+            options = dict(getattr(widget, "options", {}) or {})
+        changes = {}
+        for name in self._COLOR_OPTIONS:
+            value = options.get(name)
+            if isinstance(value, str) and value.lower() in remap:
+                changes[name] = remap[value.lower()]
+        if changes:
+            try:
+                widget.configure(**changes)
+            except Exception:
+                pass
+        try:
+            children = widget.winfo_children()
+        except Exception:
+            children = []
+        for child in children:
+            self._repaint_widgets(child, remap)
+
     # ------------------------------------------------------------------ 패시브 길잡이
     def _make_tree_panel(self, parent) -> None:
-        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1,
-                        highlightbackground="#262B36")
+        wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
+                        highlightbackground=self.c["border"])
         wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.tree_panel = wrap
-        head = tk.Frame(wrap, bg=BG_PANEL)
+        head = tk.Frame(wrap, bg=self.c["panel"])
         head.grid(row=0, column=0, sticky="ew", padx=8, pady=6)
         tk.Label(head, text="🌳 패시브 길잡이 — 하늘색 길을 시작점부터 순서대로 찍어",
-                 bg=BG_PANEL, fg=GOLD, font=(self.family, 10, "bold")).pack(side="left")
+                 bg=self.c["panel"], fg=self.c["accent"], font=(self.family, 10, "bold")).pack(side="left")
         self._button(head, "전체 보기", self._tree_fit, font_size=8).pack(side="right", padx=2)
         self._button(head, "목표로 이동", self._tree_focus_next, font_size=8).pack(side="right", padx=2)
-        self.tree_canvas = tk.Canvas(wrap, bg=BG_DEEP, highlightthickness=0)
+        self.tree_canvas = tk.Canvas(wrap, bg=self.c["deep"], highlightthickness=0)
         self.tree_canvas.grid(row=1, column=0, sticky="nsew")
         self._tree_scale = None
         self._tree_cx = self._tree_cy = 0.0
@@ -515,15 +742,15 @@ class DuelistHelperApp:
         self.tree_canvas.bind("<B1-Motion>", self._tree_drag_move)
         self.tree_canvas.bind("<MouseWheel>", self._tree_wheel)
         self.tree_canvas.bind("<Configure>", lambda e: (self._draw_tree(), self._draw_ascendancy()))
-        self.asc_canvas = tk.Canvas(wrap, bg=BG_DEEP, height=160,
+        self.asc_canvas = tk.Canvas(wrap, bg=self.c["deep"], height=160,
                                     highlightthickness=1,
-                                    highlightbackground="#262B36")
+                                    highlightbackground=self.c["border"])
         self.asc_canvas.grid(row=2, column=0, sticky="ew", padx=8, pady=(4, 0))
         self.asc_canvas.bind("<Configure>", lambda e: self._draw_ascendancy())
-        self.tree_list = tk.Listbox(wrap, height=6, bg=BG_ALT, fg=TEXT,
+        self.tree_list = tk.Listbox(wrap, height=6, bg=self.c["alt"], fg=self.c["text"],
                                     font=(self.family, 9), relief="flat",
-                                    highlightthickness=0, selectbackground=GOLD,
-                                    selectforeground=BG)
+                                    highlightthickness=0, selectbackground=self.c["accent"],
+                                    selectforeground=self.c["bg"])
         self.tree_list.grid(row=3, column=0, sticky="ew", padx=8, pady=(4, 8))
         self.tree_list.bind("<<ListboxSelect>>", self._tree_list_select)
         self.tree_list.bind("<Double-Button-1>", self._tree_toggle_done)
@@ -661,7 +888,7 @@ class DuelistHelperApp:
                 o = nodes.get(other)
                 if o:
                     x2, y2 = px(o[0], o[1])
-                    canvas.create_line(x1, y1, x2, y2, fill="#2A2F3A")
+                    canvas.create_line(x1, y1, x2, y2, fill=self.c["alt"])
         try:
             route_set, route_edges, _marks = tree_mod.route(self.build_id, self.stage_key)
         except Exception:
@@ -690,18 +917,18 @@ class DuelistHelperApp:
                 is_done = targets[nid] in done
                 r = 7
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
-                                   fill=GREEN if is_done else GOLD, outline="")
+                                   fill=self.c["good"] if is_done else self.c["accent"], outline="")
                 canvas.create_text(x1, y1 - 14,
                                    text=f"{order.get(nid, '')}. {targets[nid]}",
-                                   fill=GREEN if is_done else GOLD_LIGHT,
+                                   fill=self.c["good"] if is_done else self.c["accent_light"],
                                    font=(self.family, 9, "bold"))
             elif node[3]:
                 r = 3 if node[3] == 1 else 5
                 canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
-                                   fill="#6B7280", outline="")
+                                   fill=self.c["dim"], outline="")
             elif scale > 0.02:
                 canvas.create_oval(x1 - 1.5, y1 - 1.5, x1 + 1.5, y1 + 1.5,
-                                   fill="#454B58", outline="")
+                                   fill=self.c["border"], outline="")
 
         self._draw_ascendancy()
 
@@ -723,7 +950,7 @@ class DuelistHelperApp:
         if not asc_ids:
             return
         canvas.create_text(8, 8, anchor="nw", text="⭐ 전직 트리",
-                           fill=GOLD, font=(self.family, 10, "bold"))
+                           fill=self.c["accent"], font=(self.family, 10, "bold"))
         xs = [nodes[n][0] for n in asc_ids]
         ys = [nodes[n][1] for n in asc_ids]
         span_x = max(max(xs) - min(xs), 1)
@@ -742,36 +969,36 @@ class DuelistHelperApp:
                     x2, y2 = apx(other)
                     both = nid in asc_taken and other in asc_taken
                     canvas.create_line(x1, y1, x2, y2,
-                                       fill=GOLD if both else "#2A2F3A",
+                                       fill=self.c["accent"] if both else self.c["alt"],
                                        width=2 if both else 1)
         for nid in asc_ids:
             x1, y1 = apx(nid)
             taken = nid in asc_taken
             r = 5 if nodes[nid][3] else 3
             canvas.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
-                               fill=GOLD if taken else "#454B58", outline="")
+                               fill=self.c["accent"] if taken else self.c["border"], outline="")
             if taken and nodes[nid][3] and nodes[nid][2]:
                 canvas.create_text(x1, y1 - 11, text=nodes[nid][2],
-                                   fill=GOLD_LIGHT,
+                                   fill=self.c["accent_light"],
                                    font=(self.family, 8, "bold"))
 
     # ------------------------------------------------------------------ 캠페인 체크리스트
     def _make_campaign_panel(self, parent) -> None:
-        wrap = tk.Frame(parent, bg=BG_PANEL, highlightthickness=1,
-                        highlightbackground="#262B36")
+        wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
+                        highlightbackground=self.c["border"])
         wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.campaign_panel = wrap
-        self.campaign_title = tk.Label(wrap, text="", bg=BG_PANEL, fg=GOLD,
+        self.campaign_title = tk.Label(wrap, text="", bg=self.c["panel"], fg=self.c["accent"],
                                        font=(self.family, 10, "bold"), anchor="w")
         self.campaign_title.grid(row=0, column=0, sticky="ew", padx=10, pady=6)
-        canvas = tk.Canvas(wrap, bg=BG_PANEL, highlightthickness=0)
+        canvas = tk.Canvas(wrap, bg=self.c["panel"], highlightthickness=0)
         canvas.grid(row=1, column=0, sticky="nsew")
         scroll = tk.Scrollbar(wrap, orient="vertical", command=canvas.yview)
         scroll.grid(row=1, column=1, sticky="ns")
         canvas.configure(yscrollcommand=scroll.set)
-        inner = tk.Frame(canvas, bg=BG_PANEL)
+        inner = tk.Frame(canvas, bg=self.c["panel"])
         canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>",
                    lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
@@ -782,7 +1009,7 @@ class DuelistHelperApp:
         last_act = None
         for i, (act, where, reward, desc) in enumerate(campaign.REWARDS):
             if act != last_act:
-                tk.Label(inner, text=f"액트 {act}", bg=BG_PANEL, fg=GOLD_LIGHT,
+                tk.Label(inner, text=f"액트 {act}", bg=self.c["panel"], fg=self.c["accent_light"],
                          font=(self.family, 10, "bold"), anchor="w").pack(
                              fill="x", padx=10, pady=(8, 2))
                 last_act = act
@@ -791,9 +1018,9 @@ class DuelistHelperApp:
             self.campaign_vars[key] = var
             tk.Checkbutton(
                 inner, text=f"{where} — {reward} ({desc})", variable=var,
-                command=self._campaign_changed, bg=BG_PANEL, fg=TEXT,
-                activebackground=BG_PANEL, activeforeground=GOLD,
-                selectcolor=BG_ALT, font=(self.family, 9), bd=0,
+                command=self._campaign_changed, bg=self.c["panel"], fg=self.c["text"],
+                activebackground=self.c["panel"], activeforeground=self.c["accent"],
+                selectcolor=self.c["alt"], font=(self.family, 9), bd=0,
                 highlightthickness=0, anchor="w", justify="left",
                 wraplength=430, cursor="hand2").pack(fill="x", padx=14, pady=1)
         self._campaign_changed(save=False)
@@ -809,7 +1036,7 @@ class DuelistHelperApp:
 
     def _make_status(self, parent) -> None:
         self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
-        bar = tk.Label(parent, textvariable=self.status_var, bg=BG, fg=DIM,
+        bar = tk.Label(parent, textvariable=self.status_var, bg=self.c["bg"], fg=self.c["dim"],
                        font=(self.family, 8), anchor="w")
         bar.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
 
@@ -895,9 +1122,9 @@ class DuelistHelperApp:
         for key, btn in getattr(self, "view_buttons", {}).items():
             try:
                 if key == self.view_mode:
-                    btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+                    btn.configure(bg=self.c["accent"], fg=self.c["bg"], highlightbackground=self.c["accent_light"])
                 else:
-                    btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT)
+                    btn.configure(bg=self.c["alt"], fg=self.c["text"], highlightbackground=self.c["alt"])
             except Exception:
                 pass
 
@@ -941,19 +1168,19 @@ class DuelistHelperApp:
 
     # ------------------------------------------------------------------ 미니 모드
     def _build_mini_ui(self) -> None:
-        self.mini_bar = tk.Frame(self.root, bg=BG_PANEL, highlightthickness=1,
-                                 highlightbackground="#2A3040")
+        self.mini_bar = tk.Frame(self.root, bg=self.c["panel"], highlightthickness=1,
+                                 highlightbackground=self.c["border"])
         self.mini_bar.columnconfigure(1, weight=1)
 
-        self.mini_icon = tk.Label(self.mini_bar, text=data.class_icon(self.class_id), bg=BG_PANEL,
-                                  fg=GOLD, font=(self.family, 12, "bold"))
+        self.mini_icon = tk.Label(self.mini_bar, text=data.class_icon(self.class_id), bg=self.c["panel"],
+                                  fg=self.c["accent"], font=(self.family, 12, "bold"))
         self.mini_icon.grid(row=0, column=0, padx=(10, 6), pady=6)
 
-        self.mini_label = tk.Label(self.mini_bar, text="", bg=BG_PANEL, fg=TEXT,
+        self.mini_label = tk.Label(self.mini_bar, text="", bg=self.c["panel"], fg=self.c["text"],
                                    font=(self.family, 9, "bold"), anchor="w")
         self.mini_label.grid(row=0, column=1, sticky="ew")
 
-        self.mini_verdict = tk.Label(self.mini_bar, text="", bg=BG_PANEL, fg=GREEN,
+        self.mini_verdict = tk.Label(self.mini_bar, text="", bg=self.c["panel"], fg=self.c["good"],
                                      font=(self.family, 9, "bold"))
         self.mini_verdict.grid(row=0, column=2, padx=6)
 
@@ -975,9 +1202,9 @@ class DuelistHelperApp:
             # 미니 모드도 화면과 같은 최종 판정 하나만 보여준다.
             final = present.final_verdict(
                 self.last_eval, self._comparison_for(self.last_eval.item))
-            colors = {"확정": GREEN, "임시": YELLOW, "버림": "#C9A05C"}
+            colors = {"확정": self.c["good"], "임시": self.c["mid"], "버림": self.c["bad"]}
             self.mini_verdict.configure(text=final.short,
-                                        fg=colors.get(final.level, TEXT))
+                                        fg=colors.get(final.level, self.c["text"]))
         else:
             self.mini_verdict.configure(text="")
 
@@ -1048,10 +1275,10 @@ class DuelistHelperApp:
         mini = getattr(self, "mini_eval_btn", None)
         main_text = EVAL_ON_TEXT if self.eval_on else EVAL_OFF_TEXT
         mini_text = "🔍 감별 ON" if self.eval_on else "🔍 감별 OFF"
-        bg = GOLD if self.eval_on else BG_ALT
-        fg = BG if self.eval_on else DIM
-        edge = GOLD_LIGHT if self.eval_on else "#2A3040"
-        active = GOLD_LIGHT if self.eval_on else BG_ALT
+        bg = self.c["accent"] if self.eval_on else self.c["alt"]
+        fg = self.c["bg"] if self.eval_on else self.c["dim"]
+        edge = self.c["accent_light"] if self.eval_on else self.c["border"]
+        active = self.c["accent_light"] if self.eval_on else self.c["alt"]
         for btn, text in ((main, main_text), (mini, mini_text)):
             if btn is None:
                 continue
@@ -1096,7 +1323,7 @@ class DuelistHelperApp:
         ready = self.hotkey is not None and self.hotkey.registered
         try:
             label.configure(text="⌨ F9 전역" if ready else "⌨ F9 창 안",
-                            fg=GOLD_LIGHT if ready else ORANGE)
+                            fg=self.c["accent_light"] if ready else self.c["warn"])
         except Exception:
             pass
 
@@ -1142,10 +1369,10 @@ class DuelistHelperApp:
         self.content_text.yview_moveto(0.0)
         for key, btn in self.stage_buttons.items():
             if key == self.stage_key:
-                btn.configure(bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT,
+                btn.configure(bg=self.c["accent"], fg=self.c["bg"], highlightbackground=self.c["accent_light"],
                               font=(self.family, 8, "bold"))
             else:
-                btn.configure(bg=BG_ALT, fg=TEXT, highlightbackground=BG_ALT,
+                btn.configure(bg=self.c["alt"], fg=self.c["text"], highlightbackground=self.c["alt"],
                               font=(self.family, 8))
         self._update_mini_label()
         build = data.get_build(self.build_id)
@@ -1223,6 +1450,7 @@ class DuelistHelperApp:
         self.current_gear, key, item = compare.register_gear(self.current_gear, text)
         self._save_gear()
         name = item.name or item.base
+        self._kkamang_say(decor.KKAMANG_REGISTERED)
         self._set_status(f"📌 {compare.gear_label(key, item)} 등록 완료 · {name} "
                          "— 이제 새 아이템과 비교해줄게")
         if self.last_item_text:
@@ -1272,6 +1500,7 @@ class DuelistHelperApp:
         self.last_item_text = ""
         self._render_item_hint()
         self._update_mini_label()
+        self._kkamang_say(decor.KKAMANG_IDLE)
         self._set_status("감정 결과를 지웠습니다.")
 
     def evaluate_text(self, text: str, auto: bool = False) -> None:
@@ -1288,6 +1517,7 @@ class DuelistHelperApp:
         mode = "자동" if auto else "수동"
         ilvl = item.item_level if item.item_level else "-"
         final = present.final_verdict(ev, self._comparison_for(item))
+        self._kkamang_say(decor.pick_kkamang_line(final.level))
         self._set_status(f"{mode} 감정 · {final.label} · {item.slot_label} · "
                          f"{item.rarity_label} · ilvl {ilvl}")
 
@@ -1346,7 +1576,7 @@ class DuelistHelperApp:
             try:
                 self.update_btn.configure(
                     text=f"⬆ {result.release.tag} 업데이트",
-                    bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+                    bg=self.c["accent"], fg=self.c["bg"], highlightbackground=self.c["accent_light"])
             except Exception:
                 pass
             self._set_status(
@@ -1470,6 +1700,8 @@ class DuelistHelperApp:
             "view_mode": self.view_mode,
             "geometry": geometry,
             "current_gear": self.current_gear,
+            "theme": self.theme_id,
+            "kkamang_on": bool(self.kkamang_on),
         })
         _save_settings(self.settings)
         self.root.destroy()
