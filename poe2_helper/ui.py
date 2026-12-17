@@ -156,6 +156,9 @@ def _pick_font(root: tk.Misc) -> str:
 
 
 class DuelistHelperApp:
+    # 분리 대화창 미니 크기 — 막대가 아니라 네모난 작은 창이다.
+    CHAT_MINI_SIZE = 130
+
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.settings = _load_settings()
@@ -215,6 +218,7 @@ class DuelistHelperApp:
         # 저장돼 다시 열 때 마지막 모습(미니/펼침)으로 열린다.
         self.chat_window_mini = bool(self.settings.get("chat_window_mini", False))
         self._chat_mini_bar = None
+        self._chat_mini_icon = None
         self._chat_mini_label = None
         self._chat_mini_expand_btn = None
         # 새 메시지 알림 — 안 보고 있을 때 온 남의 메시지 수(배지).
@@ -1535,7 +1539,7 @@ class DuelistHelperApp:
         window_btn.grid(row=0, column=4, padx=(2, 2))
         view["window_btn"] = window_btn
         if detached:
-            # 분리 창만 미니 막대로 접을 수 있다(메인 탭은 해당 없음).
+            # 분리 창만 네모난 미니 창으로 접을 수 있다(메인 탭은 해당 없음).
             mini_btn = self._button(
                 head, "◻ 미니", self.toggle_chat_window_mini, font_size=9)
             mini_btn.grid(row=0, column=5, padx=(2, 2))
@@ -1605,32 +1609,50 @@ class DuelistHelperApp:
             return None
         return int(match.group(1)), int(match.group(2)), match.group(3) or ""
 
+    @classmethod
+    def _chat_mini_geometry(cls, geometry=None) -> str:
+        """저장된 위치만 살리고 크기는 네모난 미니 크기로 맞춘다.
+
+        옛 버전의 300x44 막대 크기가 설정에 남아 있어도 위치는 유지한 채
+        130x130 으로 바꿔 연다.
+        """
+        parts = cls._geometry_parts(geometry)
+        pos = parts[2] if parts else ""
+        return f"{cls.CHAT_MINI_SIZE}x{cls.CHAT_MINI_SIZE}{pos}"
+
     def _build_chat_mini_bar(self, window) -> None:
-        """분리 창 미니 막대 — 제목+안 읽은 개수+펼치기 버튼만 남긴다."""
+        """분리 창 미니 화면 — 네모난 창 안에 아이콘·개수·펼치기만 남긴다."""
+        inner = self.CHAT_MINI_SIZE - 12
         bar = tk.Frame(window, bg=self.c["panel"], highlightthickness=1,
                        highlightbackground=self.c["border"],
-                       width=288, height=32)
+                       width=inner, height=inner)
         try:
             bar.pack_propagate(False)
+            bar.grid_propagate(False)
         except Exception:
             pass
         bar.columnconfigure(0, weight=1)
+        bar.rowconfigure(0, weight=1)
+        icon = tk.Label(bar, text="💬", bg=self.c["panel"],
+                        fg=self.c["text"], font=(self.family, 28))
+        icon.grid(row=0, column=0, sticky="nsew", padx=6, pady=(8, 0))
         label = tk.Label(bar, text="💬 대화", bg=self.c["panel"],
-                         fg=self.c["text"], font=(self.family, 10, "bold"),
-                         anchor="w")
-        label.grid(row=0, column=0, sticky="ew", padx=(10, 6), pady=6)
+                         fg=self.c["text"], font=(self.family, 10, "bold"))
+        label.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 4))
         expand = self._button(bar, "▣ 펼치기", self.toggle_chat_window_mini,
                               font_size=9)
-        expand.grid(row=0, column=1, padx=(2, 8), pady=4)
+        expand.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
         self._chat_mini_bar = bar
+        self._chat_mini_icon = icon
         self._chat_mini_label = label
         self._chat_mini_expand_btn = expand
         self.chat_win_mini_bar = bar
+        self.chat_win_mini_icon = icon
         self.chat_win_mini_label = label
         self.chat_win_expand_btn = expand
 
     def toggle_chat_window_mini(self) -> None:
-        """분리 창을 미니 막대 ↔ 원래 크기로 접었다 펼친다.
+        """분리 창을 네모난 미니 창 ↔ 원래 크기로 접었다 펼친다.
 
         메인 창 미니 모드와 독립이라 서로 영향을 주지 않는다.
         펼치면 대화를 보는 것이므로 안 읽은 배지를 지운다.
@@ -1666,13 +1688,10 @@ class DuelistHelperApp:
         if self.chat_window_mini:
             # 펼친 크기는 따로 기억해 둔다 — 미니 크기로 덮으면
             # 다시 펼칠 때 원래 크기를 잃는다.
-            if parts and parts[1] > 100:
+            if parts and parts[0] > 200 and parts[1] > 200:
                 self.settings["chat_window_geometry"] = current
-            mini_geometry = self.settings.get("chat_window_mini_geometry")
-            mini_parts = self._geometry_parts(mini_geometry)
-            width = mini_parts[0] if mini_parts and mini_parts[0] >= 220 else 300
             # 위치는 지금 창 자리 그대로 — 접었다고 창이 튀면 안 된다.
-            geometry = f"{width}x44{pos}"
+            geometry = self._chat_mini_geometry(current)
             self.settings["chat_window_mini_geometry"] = geometry
             try:
                 wrap.pack_forget()
@@ -1680,11 +1699,13 @@ class DuelistHelperApp:
                 pass
             if bar is not None:
                 try:
-                    bar.pack(fill="x", padx=6, pady=6)
+                    bar.pack(fill="both", expand=True, padx=6, pady=6)
                 except Exception:
                     pass
             try:
-                window.minsize(220, 44)
+                window.minsize(self.CHAT_MINI_SIZE, self.CHAT_MINI_SIZE)
+                window.maxsize(self.CHAT_MINI_SIZE, self.CHAT_MINI_SIZE)
+                window.resizable(False, False)
             except Exception:
                 pass
             try:
@@ -1694,12 +1715,14 @@ class DuelistHelperApp:
         else:
             # 창이 화면에 뜨기 전 geometry() 는 1x1 로 나올 수 있어
             # 그 값을 미니 크기로 저장하면 안 된다.
-            if parts and parts[0] >= 220 and parts[1] <= 100:
-                self.settings["chat_window_mini_geometry"] = current
+            if parts and parts[0] <= 320 and parts[1] <= 160:
+                # 옛 300x44 막대도 위치만 살려 네모 크기로 저장한다.
+                self.settings["chat_window_mini_geometry"] = (
+                    self._chat_mini_geometry(current))
             full = self.settings.get("chat_window_geometry") or "420x560"
             full_parts = self._geometry_parts(full)
             if full_parts:
-                # 크기는 기억한 펼친 크기, 위치는 미니 막대가 있던 자리.
+                # 크기는 기억한 펼친 크기, 위치는 미니 창이 있던 자리.
                 geometry = f"{full_parts[0]}x{full_parts[1]}{pos or full_parts[2]}"
             else:
                 geometry = "420x560"
@@ -1715,6 +1738,8 @@ class DuelistHelperApp:
                 pass
             try:
                 window.minsize(340, 420)
+                window.maxsize(10000, 10000)
+                window.resizable(True, True)
             except Exception:
                 pass
             try:
@@ -1737,7 +1762,7 @@ class DuelistHelperApp:
                     except Exception:
                         pass
                     self._chat_detached_focused = True
-                    # 미니 막대 상태면 아직 대화를 본 게 아니다.
+                    # 미니 상태면 아직 대화를 본 게 아니다.
                     if not self.chat_window_mini:
                         self._mark_chat_read()
                     return window
@@ -1759,22 +1784,28 @@ class DuelistHelperApp:
         except Exception:
             pass
         if self.chat_window_mini:
-            geometry = (self.settings.get("chat_window_mini_geometry")
-                        or "300x44")
+            geometry = self._chat_mini_geometry(
+                self.settings.get("chat_window_mini_geometry"))
         else:
             geometry = self.settings.get("chat_window_geometry") or "420x560"
         try:
             window.geometry(str(geometry))
         except Exception:
             try:
-                window.geometry("300x44" if self.chat_window_mini else "420x560")
+                window.geometry(
+                    self._chat_mini_geometry() if self.chat_window_mini
+                    else "420x560")
             except Exception:
                 pass
         try:
             if self.chat_window_mini:
-                window.minsize(220, 44)
+                window.minsize(self.CHAT_MINI_SIZE, self.CHAT_MINI_SIZE)
+                window.maxsize(self.CHAT_MINI_SIZE, self.CHAT_MINI_SIZE)
+                window.resizable(False, False)
             else:
                 window.minsize(340, 420)
+                window.maxsize(10000, 10000)
+                window.resizable(True, True)
         except Exception:
             pass
         # 메인 창과 같은 항상 위·투명도를 따라간다. transient 로 묶지는
@@ -1809,7 +1840,7 @@ class DuelistHelperApp:
             window.bind("<FocusOut>", self._on_chat_window_focus_out)
         except Exception:
             pass
-        # 마지막 상태(미니/펼침)로 연다. 미니면 막대만 보이고
+        # 마지막 상태(미니/펼침)로 연다. 미니면 네모 창만 보이고
         # 배지는 펼칠 때까지 남는다.
         self._apply_chat_window_mini()
         try:
@@ -1836,7 +1867,9 @@ class DuelistHelperApp:
             # 미니 크기가 펼친 크기를 덮지 않게 따로 저장한다.
             key = ("chat_window_mini_geometry" if self.chat_window_mini
                    else "chat_window_geometry")
-            self.settings[key] = geometry
+            self.settings[key] = (
+                self._chat_mini_geometry(geometry)
+                if self.chat_window_mini else geometry)
             self.settings["chat_window_mini"] = self.chat_window_mini
             _save_settings(self.settings)
 
@@ -1858,13 +1891,15 @@ class DuelistHelperApp:
             self._text_widgets = [
                 (w, size) for (w, size) in self._text_widgets if w is not text]
         self._chat_mini_bar = None
+        self._chat_mini_icon = None
         self._chat_mini_label = None
         self._chat_mini_expand_btn = None
         for name in ("chat_win_nick_entry", "chat_win_connect_btn",
                      "chat_win_sound_btn", "chat_win_text",
                      "chat_win_input", "chat_win_send_btn",
                      "chat_win_mini_btn", "chat_win_mini_bar",
-                     "chat_win_mini_label", "chat_win_expand_btn"):
+                     "chat_win_mini_icon", "chat_win_mini_label",
+                     "chat_win_expand_btn"):
             if hasattr(self, name):
                 delattr(self, name)
         try:
@@ -1883,7 +1918,7 @@ class DuelistHelperApp:
         """지금 대화를 보고 있는지 — 대화 탭이 보이거나 분리 창에 포커스."""
         if not self.mini and self.view_mode == "chat":
             return True
-        # 분리 창이 미니 막대면 포커스가 있어도 대화를 보는 게 아니다.
+        # 분리 창이 미니 상태면 포커스가 있어도 대화를 보는 게 아니다.
         return (getattr(self, "chat_window", None) is not None
                 and not self.chat_window_mini
                 and self._chat_detached_focused)
@@ -1972,7 +2007,7 @@ class DuelistHelperApp:
                         font=(self.family, 8))
             except Exception:
                 pass
-        # 분리 창 미니 막대에도 같은 개수를 표시한다.
+        # 분리 창 미니 화면에도 같은 개수를 표시한다.
         mini_label = getattr(self, "_chat_mini_label", None)
         if mini_label is not None:
             try:

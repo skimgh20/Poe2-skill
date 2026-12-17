@@ -240,7 +240,10 @@ class Toplevel(_Widget):
         self._minsize = a
 
     def maxsize(self, *a):
-        pass
+        self._maxsize = a
+
+    def resizable(self, *a):
+        self._resizable = a
 
     def attributes(self, *a, **k):
         if len(a) >= 2:
