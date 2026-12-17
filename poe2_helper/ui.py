@@ -11,6 +11,8 @@
   — 감별 OFF 면 이 패널을 접는다.
 * Windows 에서는 전역 F9 단축키(poe2_helper/hotkey.py, 표준 라이브러리 ctypes)로
   게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
+* 시작할 때 GitHub Releases 에서 새 버전을 확인하고, 있으면 업데이트 버튼이
+  금색으로 바뀐다. 누르면 새 EXE 를 받아 교체·재시작한다(updater.py).
 
 이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
 동작한다. 파서/평가/텍스트 조립 로직은 별도 모듈에 있어 tkinter 없이 테스트된다.
@@ -26,10 +28,11 @@ import tkinter as tk
 from tkinter import font as tkfont
 from typing import List, Optional, Tuple
 
+from . import __version__
 from . import campaign, compare, data, trade, tree as tree_mod
 from . import evaluate as evaluator
 from . import hotkey as hotkeys
-from . import items, present, samples
+from . import items, present, samples, updater
 from .evaluate import Evaluation
 
 # --- 팔레트 ---------------------------------------------------------------
@@ -137,6 +140,10 @@ class DuelistHelperApp:
             self.view_mode = "both" if self.settings.get("guide_open", True) else "item"
         self._guide_height = 0
         self.hotkey: Optional[hotkeys.GlobalHotkey] = None
+        # 자동 업데이트 상태 — 새 버전이 확인되면 release 가 채워진다.
+        self._update_release: Optional[updater.ReleaseInfo] = None
+        self._update_busy = False
+        self._update_progress_pct = -1
 
         self.family = _pick_font(root)
         self._init_window()
@@ -153,6 +160,11 @@ class DuelistHelperApp:
         self._render_item_hint()
         self._poll_clipboard()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        # 시작 직후 백그라운드로 새 버전만 확인한다(실패해도 조용히 넘어감).
+        try:
+            self.root.after(1500, lambda: self._check_update(manual=False))
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ 창 설정
     def _init_window(self) -> None:
@@ -264,6 +276,11 @@ class DuelistHelperApp:
         self.hotkey_label = tk.Label(row, text="⌨ F9", bg=BG, fg=DIM,
                                      font=(self.family, 8))
         self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
+
+        # 업데이트 확인/적용 버튼 — 새 버전이 있으면 금색으로 바뀐다.
+        self.update_btn = self._button(
+            row, f"🔄 v{__version__}", self.on_update_click, font_size=8, pad=2)
+        self.update_btn.grid(row=0, column=4, sticky="e", padx=(6, 0))
 
 
     def _make_class_selector(self, parent) -> None:
@@ -1293,6 +1310,118 @@ class DuelistHelperApp:
                 [("gap", "")] + [("body", line) for line in lines])
         self._trade_link = link
         self._set_status("💰 시세 조회 완료")
+
+    # ------------------------------------------------------------------ 자동 업데이트
+    def on_update_click(self) -> None:
+        """새 버전이 확인됐으면 바로 받고, 아니면 지금 확인한다."""
+        if self._update_busy:
+            return
+        if self._update_release is not None:
+            self._apply_update()
+        else:
+            self._check_update(manual=True)
+
+    def _check_update(self, manual: bool) -> None:
+        if self._update_busy or self._closing:
+            return
+        self._update_busy = True
+        if manual:
+            self._set_status("🔄 업데이트 확인 중…")
+
+        def work():
+            result = updater.check_for_update()
+            try:
+                self.root.after(0, lambda: self._on_update_checked(result, manual))
+            except Exception:
+                self._update_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_checked(self, result, manual: bool) -> None:
+        self._update_busy = False
+        if self._closing:
+            return
+        if result.status == "update" and result.release is not None:
+            self._update_release = result.release
+            try:
+                self.update_btn.configure(
+                    text=f"⬆ {result.release.tag} 업데이트",
+                    bg=GOLD, fg=BG, highlightbackground=GOLD_LIGHT)
+            except Exception:
+                pass
+            self._set_status(
+                f"⬆ 새 버전 {result.release.tag} 나왔어 — 위 업데이트 버튼 눌러줘")
+        elif manual:
+            # 시작할 때 확인한 결과는 최신/실패여도 조용히 넘어간다.
+            self._set_status(result.message)
+
+    def _apply_update(self) -> None:
+        release = self._update_release
+        if release is None or self._update_busy:
+            return
+        self._update_busy = True
+        self._update_progress_pct = -1
+        self._set_status(f"⬇ {release.tag} 다운로드 중…")
+        try:
+            self.update_btn.configure(text="⬇ 받는 중…")
+        except Exception:
+            pass
+
+        def progress(received: int, total: int) -> None:
+            if not total:
+                return
+            pct = min(100, received * 100 // total)
+            if pct == self._update_progress_pct:
+                return
+            self._update_progress_pct = pct
+            try:
+                self.root.after(
+                    0, lambda p=pct: self._set_status(
+                        f"⬇ {release.tag} 다운로드 중… {p}%"))
+            except Exception:
+                pass
+
+        def work():
+            try:
+                updater.apply_update(release, progress=progress)
+            except updater.UpdateError as exc:
+                message = str(exc)
+                try:
+                    self.root.after(0, lambda: self._on_update_failed(message))
+                except Exception:
+                    self._update_busy = False
+                return
+            except Exception:
+                try:
+                    self.root.after(
+                        0, lambda: self._on_update_failed(
+                            "업데이트에 실패했어. 다시 눌러줘."))
+                except Exception:
+                    self._update_busy = False
+                return
+            # 교체 배치가 떠 있다 — 설정을 저장하고 종료하면 새 버전으로 다시 뜬다.
+            try:
+                self.root.after(0, self._restart_for_update)
+            except Exception:
+                self._update_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_failed(self, message: str) -> None:
+        self._update_busy = False
+        if self._closing:
+            return
+        if self._update_release is not None:
+            try:
+                self.update_btn.configure(
+                    text=f"⬆ {self._update_release.tag} 업데이트")
+            except Exception:
+                pass
+        self._set_status(message)
+
+    def _restart_for_update(self) -> None:
+        self._set_status("⬆ 업데이트 적용 중 — 잠시 뒤 새 버전으로 다시 켜져")
+        self.on_close()
 
     # ------------------------------------------------------------------ 클립보드 폴링
     def _poll_clipboard(self) -> None:

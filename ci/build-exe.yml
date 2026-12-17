@@ -4,7 +4,9 @@
 #  1) GitHub Actions 는 .github/workflows/ 아래 파일만 실행합니다.
 #     자동 실행을 원하면 이 파일을 .github/workflows/build-exe.yml 로 복사하세요.
 #     (저장소에서는 ci/ 를 원본으로 두고, 필요할 때만 workflows 경로에 사본을 둡니다.)
-#  2) v1.0.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
+#  2) v1.1.0 같은 태그를 푸시하면 Release 에 EXE 가 첨부됩니다.
+#     태그는 poe2_helper/__init__.py 의 __version__ 과 같아야 합니다
+#     (자동 업데이트가 이 태그로 새 버전을 판단하므로 CI 가 검사합니다).
 #  3) Actions 탭에서 수동 실행(workflow_dispatch)하면 아티팩트만 만들어집니다.
 #
 # 참고: 이 저장소에는 requirements.txt/pyproject.toml 이 없어서 setup-python 의
@@ -45,6 +47,15 @@ jobs:
           python --version
           python -c "import tkinter; print('tkinter', tkinter.TkVersion)"
 
+      - name: Check tag matches version (tag push only)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $version = python -c "from poe2_helper import __version__; print(__version__)"
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "태그 ${{ github.ref_name }} 와 poe2_helper.__version__ ($version) 가 다릅니다."
+          }
+          Write-Host "태그와 버전 일치: v$version"
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
@@ -64,7 +75,10 @@ jobs:
       - name: Install PyInstaller
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pyinstaller>=6.0"
+          python -m pip install "pyinstaller>=6.0" pillow
+
+      - name: Make icon
+        run: python scripts/make_icon.py
 
       - name: Build PoE2-Duelist-Helper.exe
         run: >
@@ -74,6 +88,8 @@ jobs:
           --windowed
           --noconsole
           --name PoE2-Duelist-Helper
+          --icon app.ico
+          --add-data "poe2_helper/tree_data.json;poe2_helper"
           main.py
 
       - name: Verify executable

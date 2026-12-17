@@ -27,6 +27,7 @@ Path of Exile 2 **1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)** 의 **듀
 | ✅ 캠페인 체크리스트 | 액트 1~6 영구 보상 30개(저항·정신력·생명력·무기 세트 패시브 등) 체크리스트. 체크 상태 저장. |
 | 💰 시세 확인 | 감정한 아이템을 카카오 거래소(trade2 API)에 조회해 싼 순 매물 가격을 보여줍니다. 버튼을 눌렀을 때만 조회합니다. |
 | ⚖️ 현재 장비와 비교 | 착용 장비를 `Ctrl+C` 한 뒤 `📌 현재 장비로 등록`을 누르면 슬롯별로 저장됩니다(반지는 2개까지). 이후 새 아이템을 감정하면 생명·저항·방어도·무기 DPS 증감이 근거로 뜨고, 맨 위 최종 판정에 반영됩니다. 빌드에 맞아도 지금 것보다 나쁘면 확정으로 뜨지 않으며, 생명·저항이 크게 떨어지면 딜이 올라도 착용을 막습니다. |
+| 🔄 자동 업데이트 | 시작할 때 GitHub Releases 에서 새 버전을 확인합니다. 새 버전이 있으면 투명도 줄의 업데이트 버튼이 금색 `⬆ vX.Y.Z 업데이트` 로 바뀌고, 누르면 새 EXE 를 받아 교체한 뒤 자동으로 다시 켜집니다. 설정(등록 장비·캠페인 체크 등)은 `%APPDATA%` 에 따로 있어 업데이트해도 그대로 남습니다. 버튼을 그냥 누르면 지금 바로 확인합니다. |
 | 설정 기억 | 직업/빌드/액트/투명도/항상 위/감별 ON·OFF/메뉴 탭/창 크기를 `%APPDATA%\PoE2DuelistHelper\settings.json` 에 저장(기존 파일과 호환 — 없던 `eval_on` 키는 `true` 로 간주). |
 
 ### 빌드 11종 × 액트 4구간
@@ -155,6 +156,18 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 - `v*` 태그 푸시 시 GitHub Release 에 `PoE2-Duelist-Helper.exe` 첨부
 - `workflow_dispatch` 로 수동 실행 가능(아티팩트만 생성)
 
+### 새 버전 릴리스하기 (자동 업데이트용)
+
+버전은 `poe2_helper/__init__.py` 의 `__version__` 한 곳에서만 관리합니다.
+
+1. `__version__` 을 올립니다. (예: `"1.1.0"` → `"1.2.0"`)
+2. 커밋한 뒤 같은 버전으로 태그를 푸시합니다. (예: `git tag v1.2.0 && git push origin v1.2.0`)
+3. CI 가 태그와 `__version__` 이 같은지 검사하고, 테스트·빌드 후
+   GitHub Release 에 `PoE2-Duelist-Helper.exe` 를 첨부합니다.
+4. 기존 사용자는 다음 실행 때 새 버전을 확인하고 버튼 하나로 업데이트합니다.
+
+> 자동 업데이트가 없는 옛 버전 사용자는 릴리스 페이지에서 한 번만 직접 받아야 합니다.
+
 ---
 
 ## 3. 테스트
@@ -163,7 +176,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --noconsole --nam
 python -m unittest discover -s tests -v
 ```
 
-**167개 테스트 100% 통과** 기준입니다.
+**221개 테스트 100% 통과** 기준입니다.
 
 | 파일 | 범위 |
 | --- | --- |
@@ -177,6 +190,7 @@ python -m unittest discover -s tests -v
 | `tests/test_ui_source.py` | UI 문법/표준 라이브러리만 사용/필수 기능(직업 선택·감별 토글·F9) 존재 |
 | `tests/test_ui_smoke.py` | 가짜 tkinter 로 앱 생성·**직업 전환·빌드 필터**·미니 모드·자동 감지·설정 저장 검증 |
 | `tests/test_ui_eval_toggle.py` | **감별 ON/OFF 버튼** — 패널 접기/펴기, 자동 감지 연동, 미니 버튼, 창 안 `<F9>`, 전역 F9 감지 경로, 전역 등록 실패 폴백, OFF 상태 저장/복원 |
+| `tests/test_updater.py` · `tests/test_ui_update.py` | **자동 업데이트** — 버전 비교, 릴리스 조회(404·네트워크 실패·첨부 없음), 다운로드 검증, 교체 배치, 버튼 배선 |
 | `tests/test_hotkey.py` | **전역 F9 모듈** — 비-Windows/등록 실패/예외 시 우아한 실패, 워커 스레드 감지→poll, 종료 시 `UnregisterHotKey`, `ctypes` 어댑터(가짜 user32 로 `RegisterHotKey` 인자·`WM_HOTKEY` 판별 검증), 표준 라이브러리만 사용 |
 
 > 샌드박스(리눅스, Tk 없음)에서는 실제 창을 띄울 수 없어 `test_ui_smoke.py`·`test_ui_eval_toggle.py` 가
@@ -227,8 +241,9 @@ poe2-duelist-helper/
 │  ├─ present.py           # 화면 텍스트 조립 (tkinter 없이 테스트 가능)
 │  ├─ samples.py           # 예시/테스트용 실제 형식 아이템 (위치·소서리스 샘플 포함)
 │  ├─ hotkey.py            # 전역 F9 단축키 (ctypes · 실패해도 앱은 계속)
+│  ├─ updater.py           # 자동 업데이트 (GitHub Releases 조회·다운로드·교체)
 │  └─ ui.py                # tkinter 오버레이 UI (직업 선택 + 빌드 필터 + 감별 토글)
-├─ tests/                  # unittest 167개
+├─ tests/                  # unittest 221개
 ├─ ci/build-exe.yml        # GitHub Actions (windows-latest)
 ├─ build_windows.bat
 └─ README.md
