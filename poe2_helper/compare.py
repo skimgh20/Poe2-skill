@@ -4,8 +4,8 @@
 설정 파일에는 슬롯별로 아이템 원문(Ctrl+C 텍스트)을 그대로 저장한다.
 파싱 결과를 저장하지 않으므로 파서가 좋아지면 옛 등록 장비도 같이 좋아진다.
 
-비교는 기존 확정/임시/버림(빌드 적합도)과 별개다. 이 모듈은
-"지금 낀 것보다 나은가"만 보고 교체 추천/비추천/비슷함을 딱 정한다.
+이 모듈은 "지금 낀 것보다 나은가"만 본다. 화면에 뜨는 확정/임시/버림은
+하나뿐이며, present.final_verdict 가 빌드 적합도와 이 비교 결과를 합쳐 정한다.
 특히 생명력·저항이 크게 떨어지면 딜이 올라도 비추천으로 막는다.
 사용자가 금방 죽는다고 했으니 생존 급락이 딜 이득보다 먼저다.
 """
@@ -211,6 +211,17 @@ class Comparison:
     same_item: bool = False
     phys_dps_diff_pct: Optional[float] = None
     total_dps_diff_pct: Optional[float] = None
+
+    @property
+    def outcome(self) -> str:
+        """최종 판정 합성에 쓰는 비교 결과: same/better/worse/similar."""
+        if self.same_item:
+            return "same"
+        if self.verdict.startswith("✅"):
+            return "better"
+        if self.verdict.startswith("❌"):
+            return "worse"
+        return "similar"
 
     @property
     def summary(self) -> str:

@@ -206,10 +206,12 @@ class PresentComparisonTest(unittest.TestCase):
         comp = compare.find_comparison(gear, item)
         text = "\n".join(t for _s, t in present.evaluation_lines(ev, comparison=comp))
         self.assertIn("⚖️ 지금 낀 장비와 비교", text)
-        self.assertIn("✅ 교체 추천", text)
+        # 판정은 맨 위 최종 판정 하나뿐 — 비교 칸에 교체 추천을 또 띄우지 않는다.
+        self.assertNotIn("교체 추천", text)
         self.assertIn("생명 +50", text)
-        # 기존 판정은 그대로 남아 있어야 한다.
-        self.assertTrue(any(v in text for v in ("확정", "임시", "버림")))
+        verdicts = [t for _s, t in present.evaluation_lines(ev, comparison=comp)
+                    if t.startswith(("🟢", "🟡", "🔴"))]
+        self.assertEqual(verdicts, ["🟢 확정 · 바로 착용"])
 
     def test_unregistered_slot_prompts_registration(self):
         item = parse_item(STRONG_BODY)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from . import data
@@ -138,8 +139,112 @@ def stage_text(build_id: str, stage_key: str) -> str:
     return "\n".join(t for _s, t in stage_lines(build_id, stage_key))
 
 
+# ---------------------------------------------------------------------------
+# 최종 판정 — 화면에 뜨는 확정/임시/버림은 이 하나뿐이다.
+# 빌드 적합도(ev.action)와 현재 장비 비교(comp)를 합쳐서 정한다.
+# 예전에는 위쪽 행동 판정과 아래쪽 적합도 판정이 따로 떠서, 고유 아이템이나
+# 인식 못한 옵션이 있으면 위는 임시인데 아래는 버림으로 뜨는 일이 있었다.
+# ---------------------------------------------------------------------------
+@dataclass
+class FinalVerdict:
+    level: str   # "확정" / "임시" / "버림"
+    label: str   # "🟢 확정 · 바로 착용" 처럼 화면 맨 위에 크게 뜨는 한 줄
+    reason: str  # 왜 그렇게 정했는지 짧은 설명
+
+    @property
+    def short(self) -> str:
+        return self.label.split(" · ")[0]
+
+    @property
+    def tag(self) -> str:
+        return {"확정": "verdict_good", "임시": "verdict_mid"}.get(
+            self.level, "verdict_bad")
+
+
+def _caution_label(ev: Evaluation) -> Optional[str]:
+    """수치만으로 단정하면 안 되는 경우의 임시 라벨. 없으면 None."""
+    if ev.item.rarity == "unique":
+        return "🟡 임시 · 고유 효과 확인"
+    if len(ev.item.unknown_lines) >= 2:
+        return "🟡 임시 · 옵션 확인"
+    if ev.rank == 1 and ev.item.rarity == "rare" \
+            and (ev.item.item_level or 0) >= 65:
+        return "🟡 임시 · 제작/거래 베이스"
+    return None
+
+
+def final_verdict(ev: Evaluation, comp: Optional[Comparison] = None,
+                  notify_unregistered: bool = True) -> FinalVerdict:
+    """빌드 적합도 + 현재 장비 비교를 합친 최종 판정 하나.
+
+    규칙
+    - 비교에서 지금 것보다 나쁘면(교체 비추천) 확정은 절대 안 뜬다.
+      빌드에 잘 맞아도 임시(보관)로, 훨씬 나쁘면 버림으로 내려간다.
+    - 지금 것과 비슷하면 굳이 교체할 이유가 없어 임시(지금 거 유지).
+    - 지금 것보다 나아도 빌드 적합도가 낮으면 확정 대신 임시(일단 착용).
+    - 고유 효과·인식 못한 옵션·제작 베이스는 수치로 단정하지 않고 임시.
+    - 현재 장비가 등록 안 됐으면 빌드 적합도만으로 정하고 그 사실을 알린다.
+    """
+    base = ev.action_short.split(" ", 1)[-1]  # 빌드 적합도만 본 판정
+    caution = _caution_label(ev)
+
+    if comp is None:
+        reason = ev.action_reason
+        if notify_unregistered:
+            reason += " (현재 장비 미등록이라 빌드 적합도만으로 판정했어.)"
+        return FinalVerdict(base, ev.action, reason)
+
+    if comp.outcome == "same":
+        if base == "확정":
+            return FinalVerdict("확정", "🟢 확정 · 지금 낀 장비",
+                                "지금 등록된 착용 장비 그 자체야. 잘 쓰고 있어.")
+        return FinalVerdict("임시", "🟡 임시 · 지금 낀 장비",
+                            "지금 낀 장비야. 더 좋은 게 나오면 그때 교체해.")
+
+    if comp.outcome == "better":
+        if caution:
+            return FinalVerdict("임시", caution,
+                                "지금 장비보다 수치상 나아 보여도, "
+                                "확인할 게 남아 있어.")
+        if base == "확정":
+            return FinalVerdict("확정", "🟢 확정 · 바로 착용",
+                                "빌드에도 맞고 지금 장비보다 나아. 바로 교체해.")
+        return FinalVerdict("임시", "🟡 임시 · 일단 착용",
+                            "빌드 적합도는 낮지만 지금 장비보다 나아서 "
+                            "일단 쓰는 게 나아. 더 좋은 게 나오면 교체해.")
+
+    if comp.outcome == "similar":
+        if caution:
+            return FinalVerdict("임시", caution,
+                                "지금 장비와 비슷해. 확인할 것만 확인해둬.")
+        if base == "버림":
+            return FinalVerdict("버림", "🔴 버림 · 상점/분해",
+                                "지금 장비와 비슷한데 빌드에도 안 맞아.")
+        return FinalVerdict("임시", "🟡 임시 · 지금 거 유지",
+                            "지금 장비와 비슷해서 굳이 바꿀 이유가 없어.")
+
+    # comp.outcome == "worse" — 지금 것보다 나쁘면 확정 금지
+    if caution:
+        return FinalVerdict("임시", caution,
+                            "지금 장비보다 수치상 나빠. 착용은 말고 확인만 해둬.")
+    if base == "확정" and comp.points > -20:
+        return FinalVerdict("임시", "🟡 임시 · 착용 말고 보관",
+                            "빌드에는 맞지만 지금 장비보다 나빠서 "
+                            "지금 바꾸면 손해야.")
+    if base == "임시" and comp.points > -4:
+        # 딜은 오르는데 생명·저항이 무너져서 막힌 경우 — 나중에 쓸 수 있다.
+        return FinalVerdict("임시", "🟡 임시 · 착용 말고 보관",
+                            "지금 바꾸면 생존이 무너져. 저항을 채운 뒤에 다시 봐.")
+    return FinalVerdict("버림", "🔴 버림 · 지금 것보다 나쁨",
+                        "지금 장비보다 나빠서 바꿀 이유가 없어.")
+
+
 def comparison_lines(comp: Optional[Comparison], slot_label: str = "") -> List[Line]:
-    """현재 장비 비교 블록. 확정/임시/버림 바로 아래에 붙는다."""
+    """현재 장비 비교 블록. 최종 판정 아래에 증감 수치만 보여준다.
+
+    교체 추천/비추천 같은 별도 판정은 여기 다시 띄우지 않는다.
+    판정은 맨 위 최종 판정 하나뿐이고, 이 칸은 그 근거 수치다.
+    """
     out: List[Line] = [("h3", "⚖️ 지금 낀 장비와 비교")]
     if comp is None:
         where = f"{slot_label} " if slot_label else ""
@@ -147,12 +252,9 @@ def comparison_lines(comp: Optional[Comparison], slot_label: str = "") -> List[L
                             "Ctrl+C 한 뒤 '📌 현재 장비로 등록'을 눌러줘."))
         return out
     if comp.same_item:
-        out.append(("body_bullet", f"• {comp.verdict} — {comp.reason}"))
+        out.append(("body_bullet", "• 지금 등록된 착용 장비와 같은 아이템이야."))
         return out
-    tag = "verdict_good" if comp.verdict.startswith("✅") else (
-        "verdict_bad" if comp.verdict.startswith("❌") else "verdict_mid")
     cur_name = comp.current.name or comp.current.base or "현재 장비"
-    out.append((tag, comp.verdict))
     out.append(("body_bullet", f"• {comp.summary}"))
     out.append(("note", comp.reason))
     out.append(("dim", f"비교 대상: {gear_label(comp.gear_key, comp.current)} · {cur_name}"))
@@ -165,10 +267,12 @@ def evaluation_lines(ev: Evaluation, limit_matched: int = 6,
     it = ev.item
     out: List[Line] = []
     out.append(("h2", "🎯 아이템 감정 결과"))
-    action_tag = "verdict_good" if ev.action.startswith("🟢") else (
-        "verdict_mid" if ev.action.startswith("🟡") else "verdict_bad")
-    out.append((action_tag, ev.action))
-    out.append(("note", ev.action_reason))
+    final = final_verdict(ev, comparison if show_comparison else None,
+                          notify_unregistered=show_comparison)
+    out.append((final.tag, final.label))
+    out.append(("note", final.reason))
+    out.append(("dim", f"빌드 적합도 {int(round(ev.ratio * 100))}% · "
+                       f"{ev.build_name} · {it.slot_label} 기준"))
     if show_comparison:
         out.extend(comparison_lines(comparison, it.slot_label))
     out.append(("body", it.summary_line()))
@@ -185,12 +289,6 @@ def evaluation_lines(ev: Evaluation, limit_matched: int = 6,
         req.append(f"지능 {it.req_int}")
     if req:
         out.append(("dim", "요구: " + " / ".join(req)))
-    out.append(("gap", ""))
-
-    tag = "verdict_good" if ev.rank >= 3 else ("verdict_ok" if ev.rank == 2 else
-                                               ("verdict_mid" if ev.rank == 1 else "verdict_bad"))
-    out.append((tag, ev.verdict_line()))
-    out.append(("dim", f"평가 빌드: {ev.build_name} · {it.slot_label} 기준"))
     out.append(("gap", ""))
 
     if ev.matched:

@@ -955,9 +955,12 @@ class DuelistHelperApp:
         except Exception:
             pass
         if self.last_eval is not None:
-            colors = {3: GREEN, 2: "#A8D8A8", 1: YELLOW, 0: "#C9A05C"}
-            self.mini_verdict.configure(text=self.last_eval.action_short,
-                                        fg=colors.get(self.last_eval.rank, TEXT))
+            # 미니 모드도 화면과 같은 최종 판정 하나만 보여준다.
+            final = present.final_verdict(
+                self.last_eval, self._comparison_for(self.last_eval.item))
+            colors = {"확정": GREEN, "임시": YELLOW, "버림": "#C9A05C"}
+            self.mini_verdict.configure(text=final.short,
+                                        fg=colors.get(final.level, TEXT))
         else:
             self.mini_verdict.configure(text="")
 
@@ -1267,10 +1270,9 @@ class DuelistHelperApp:
         self._update_mini_label()
         mode = "자동" if auto else "수동"
         ilvl = item.item_level if item.item_level else "-"
-        comp = self._comparison_for(item)
-        comp_text = f" · {comp.verdict}" if comp and not comp.same_item else ""
-        self._set_status(f"{mode} 감정 · {ev.action}{comp_text} · {item.slot_label} · "
-                         f"{item.rarity_label} · ilvl {ilvl} · {ev.verdict}")
+        final = present.final_verdict(ev, self._comparison_for(item))
+        self._set_status(f"{mode} 감정 · {final.label} · {item.slot_label} · "
+                         f"{item.rarity_label} · ilvl {ilvl}")
 
     def on_price_check(self) -> None:
         if not self.last_eval:
