@@ -64,8 +64,10 @@ jobs:
       - name: Install PyInstaller
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pyinstaller>=6.0"
-
+          python -m pip install "pyinstaller>=6.0" pillow
+      - name: Make icon
+        run: python scripts/make_icon.py
+        
       - name: Build PoE2-Duelist-Helper.exe
         run: >
           python -m PyInstaller
@@ -74,6 +76,7 @@ jobs:
           --windowed
           --noconsole
           --name PoE2-Duelist-Helper
+          --icon app.ico
           main.py
 
       - name: Verify executable
