@@ -157,18 +157,37 @@ class DownloadTest(unittest.TestCase):
 
 class ReplaceScriptTest(unittest.TestCase):
     def test_script_waits_replaces_restarts(self):
-        script = updater.build_replace_script(
-            r"C:\Users\Lee\PoE2-Helper.exe",
-            r"C:\Users\Lee\PoE2-Helper.exe.update.exe", 1234)
+        script = updater.build_replace_script(pid=1234)
         self.assertIn('set "PID=1234"', script)
         self.assertIn("tasklist", script)
         self.assertIn('move /y "%NEW%" "%CURRENT%"', script)
-        self.assertIn('start "" "%CURRENT%"', script)
+        self.assertIn('start "" /D "%DIR%" "%CURRENT%"', script)
 
-    def test_percent_in_path_escaped(self):
-        script = updater.build_replace_script(
-            r"C:\100%\app.exe", r"C:\100%\app.exe.update.exe", 1)
-        self.assertIn(r"C:\100%%\app.exe", script)
+    def test_script_wait_is_bounded_and_logged(self):
+        # PID 숫자가 다른 프로세스 번호와 겹쳐도 영원히 기다리면 안 된다.
+        script = updater.build_replace_script(pid=1)
+        self.assertIn("if %WAITED% GEQ 60", script)
+        self.assertIn("if %TRIES% GEQ 60", script)
+        self.assertIn('>> "%LOG%"', script)
+        self.assertIn("replace FAILED", script)
+        # timeout 은 콘솔 없는 분리 프로세스에서 실패할 수 있어 ping 을 쓴다.
+        self.assertNotIn("timeout /t", script)
+        self.assertIn("ping -n 2", script)
+
+    def test_paths_passed_via_environment_not_embedded(self):
+        # 한글·공백·% 경로는 배치에 직접 적지 않고 환경변수로 넘긴다.
+        script = updater.build_replace_script(pid=1)
+        self.assertIn('set "CURRENT=%POE2_UPDATE_CURRENT%"', script)
+        script.encode("ascii")  # 배치 내용은 ASCII 뿐이어야 한다
+        calls = []
+        bat = updater.launch_replacer(
+            r"C:\100% 한글\new.exe", current_exe=r"C:\100% 한글\app.exe",
+            pid=42, popen=lambda cmd, **kw: calls.append((cmd, kw)))
+        self.addCleanup(lambda: os.path.exists(bat) and os.remove(bat))
+        env = calls[0][1]["env"]
+        self.assertEqual(env["POE2_UPDATE_CURRENT"], r"C:\100% 한글\app.exe")
+        self.assertEqual(env["POE2_UPDATE_NEW"], r"C:\100% 한글\new.exe")
+        self.assertTrue(env["POE2_UPDATE_LOG"].endswith("poe2-update.log"))
 
     def test_launch_replacer_writes_and_runs_bat(self):
         calls = []
@@ -177,7 +196,7 @@ class ReplaceScriptTest(unittest.TestCase):
             popen=lambda cmd, **kw: calls.append(cmd))
         self.addCleanup(lambda: os.path.exists(bat) and os.remove(bat))
         self.assertEqual(calls[0][:2], ["cmd", "/c"])
-        with open(bat, encoding="cp949") as fh:
+        with open(bat, encoding="ascii") as fh:
             self.assertIn('set "PID=42"', fh.read())
 
 
@@ -236,7 +255,7 @@ class VersionSourceTest(unittest.TestCase):
         path = os.path.join(ROOT, "poe2_helper", "updater.py")
         with open(path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
-        allowed = {"json", "os", "re", "subprocess", "sys", "tempfile",
+        allowed = {"json", "os", "re", "subprocess", "time", "sys", "tempfile",
                    "urllib", "dataclasses", "typing", "__future__"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

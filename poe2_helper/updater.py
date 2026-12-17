@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -247,65 +248,120 @@ def _remove_quietly(path: str) -> None:
         pass
 
 
-def _bat_escape(path: str) -> str:
-    # 배치 파일 안에서는 % 를 %% 로 써야 경로가 그대로 유지된다.
-    return path.replace("%", "%%")
+def build_replace_script(current_exe: str = "", new_exe: str = "",
+                         pid: int = 0) -> str:
+    """앱 종료를 기다렸다가 EXE 를 교체하고 다시 실행하는 배치 내용.
 
-
-def build_replace_script(current_exe: str, new_exe: str, pid: int) -> str:
-    """앱 종료를 기다렸다가 EXE 를 교체하고 다시 실행하는 배치 내용."""
+    경로는 배치 파일에 직접 적지 않고 환경변수로 넘긴다. 한글·공백·% 가
+    든 경로도 인코딩 문제 없이 그대로 전달되기 때문이다.
+    PID 대기는 최대 60초까지만 한다. tasklist 출력에서 PID 숫자가 다른
+    프로세스 번호의 일부와 겹치면 영원히 기다릴 수 있어서다. 그 뒤에는
+    move 재시도가 파일 잠금 해제를 기다린다.
+    모든 단계는 로그 파일(POE2_UPDATE_LOG)에 남긴다.
+    """
     return (
         "@echo off\r\n"
         "setlocal\r\n"
-        f'set "CURRENT={_bat_escape(current_exe)}"\r\n'
-        f'set "NEW={_bat_escape(new_exe)}"\r\n'
+        'set "CURRENT=%POE2_UPDATE_CURRENT%"\r\n'
+        'set "NEW=%POE2_UPDATE_NEW%"\r\n'
+        'set "DIR=%POE2_UPDATE_DIR%"\r\n'
+        'set "LOG=%POE2_UPDATE_LOG%"\r\n'
         f'set "PID={int(pid)}"\r\n'
+        'echo [%DATE% %TIME%] update start pid=%PID% >> "%LOG%"\r\n'
+        'echo current="%CURRENT%" new="%NEW%" >> "%LOG%"\r\n'
+        "set /a WAITED=0\r\n"
         ":wait_exit\r\n"
-        'tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul\r\n'
-        "if not errorlevel 1 (\r\n"
-        "  timeout /t 1 /nobreak >nul\r\n"
-        "  goto wait_exit\r\n"
-        ")\r\n"
+        'tasklist /FI "PID eq %PID%" /NH 2>nul | find "%PID%" >nul\r\n'
+        "if errorlevel 1 goto replace_init\r\n"
+        "set /a WAITED+=1\r\n"
+        "if %WAITED% GEQ 60 goto replace_init\r\n"
+        "ping -n 2 127.0.0.1 >nul\r\n"
+        "goto wait_exit\r\n"
+        ":replace_init\r\n"
+        'echo [%DATE% %TIME%] waited %WAITED%s, replacing >> "%LOG%"\r\n'
         "set /a TRIES=0\r\n"
         ":replace\r\n"
-        'move /y "%NEW%" "%CURRENT%" >nul 2>&1\r\n'
-        "if not errorlevel 1 goto done\r\n"
+        'move /y "%NEW%" "%CURRENT%" >> "%LOG%" 2>&1\r\n'
+        "if not errorlevel 1 goto replaced\r\n"
         "set /a TRIES+=1\r\n"
-        "if %TRIES% GEQ 30 goto done\r\n"
-        "timeout /t 1 /nobreak >nul\r\n"
+        "if %TRIES% GEQ 60 goto failed\r\n"
+        "ping -n 2 127.0.0.1 >nul\r\n"
         "goto replace\r\n"
-        ":done\r\n"
-        'start "" "%CURRENT%"\r\n'
+        ":replaced\r\n"
+        'echo [%DATE% %TIME%] replaced ok, restarting >> "%LOG%"\r\n'
+        'start "" /D "%DIR%" "%CURRENT%"\r\n'
+        'echo start errorlevel=%ERRORLEVEL% >> "%LOG%"\r\n'
         'del "%~f0" >nul 2>&1\r\n'
+        "exit /b 0\r\n"
+        ":failed\r\n"
+        'echo [%DATE% %TIME%] replace FAILED after %TRIES% tries, '
+        'starting old exe >> "%LOG%"\r\n'
+        'start "" /D "%DIR%" "%CURRENT%"\r\n'
+        'echo start errorlevel=%ERRORLEVEL% >> "%LOG%"\r\n'
+        "exit /b 1\r\n"
     )
+
+
+def update_log_path() -> str:
+    return os.path.join(tempfile.gettempdir(), "poe2-update.log")
 
 
 def launch_replacer(new_exe: str, current_exe: Optional[str] = None,
                     pid: Optional[int] = None, popen=None) -> str:
     """교체 배치 파일을 임시 폴더에 쓰고 띄운다. 배치 경로를 돌려준다."""
     current = current_exe or current_exe_path()
-    script = build_replace_script(current, new_exe, pid or os.getpid())
+    script = build_replace_script(pid=pid or os.getpid())
     fd, bat_path = tempfile.mkstemp(prefix="poe2-update-", suffix=".bat")
     try:
-        # cmd.exe 는 시스템 코드페이지로 읽으므로 cp949 로 쓴다(한글 경로 대비).
-        with os.fdopen(fd, "w", encoding="cp949", errors="replace",
-                       newline="") as fh:
+        # 배치 내용은 ASCII 뿐이라 인코딩 문제가 없다(경로는 환경변수).
+        with os.fdopen(fd, "w", encoding="ascii", newline="") as fh:
             fh.write(script)
     except OSError as exc:
         _remove_quietly(bat_path)
         raise UpdateError("업데이트 준비에 실패했어. 다시 눌러줘.") from exc
+    env = dict(os.environ)
+    env["POE2_UPDATE_CURRENT"] = current
+    env["POE2_UPDATE_NEW"] = new_exe
+    env["POE2_UPDATE_DIR"] = os.path.dirname(os.path.abspath(current)) or "."
+    env["POE2_UPDATE_LOG"] = update_log_path()
     run = popen or subprocess.Popen
-    kwargs = {}
+    kwargs = {"env": env, "stdin": subprocess.DEVNULL,
+              "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if os.name == "nt":
+        # CREATE_NO_WINDOW 와 DETACHED_PROCESS 를 같이 주면 윈도우가
+        # 프로세스 생성을 거부할 수 있어 DETACHED 쪽만 쓴다.
+        # 부모(앱)가 종료해도 배치가 같이 죽지 않게 분리한다.
         kwargs["creationflags"] = (
-            getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            | getattr(subprocess, "DETACHED_PROCESS", 0))
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    log_before = _file_size(env["POE2_UPDATE_LOG"])
     try:
-        run(["cmd", "/c", bat_path], close_fds=True, **kwargs)
+        proc = run(["cmd", "/c", bat_path], close_fds=True, **kwargs)
     except Exception as exc:
         _remove_quietly(bat_path)
         raise UpdateError("업데이트 실행에 실패했어. 다시 눌러줘.") from exc
+    if popen is None:
+        # 배치가 실제로 시작됐는지 로그 첫 줄로 확인한다. 안 떴으면
+        # 앱을 종료시키지 않고 실패로 알린다.
+        for _ in range(20):
+            if _file_size(env["POE2_UPDATE_LOG"]) > log_before:
+                break
+            if proc is not None and proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        if _file_size(env["POE2_UPDATE_LOG"]) <= log_before:
+            _remove_quietly(bat_path)
+            raise UpdateError(
+                "업데이트 실행에 실패했어. 다시 눌러줘. "
+                f"(로그: {env['POE2_UPDATE_LOG']})")
     return bat_path
+
+
+def _file_size(path: str) -> int:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
 
 
 def apply_update(release: ReleaseInfo, opener=None,

@@ -1820,6 +1820,14 @@ class DuelistHelperApp:
 
     def _restart_for_update(self) -> None:
         self._set_status("⬆ 업데이트 적용 중 — 잠시 뒤 새 버전으로 다시 켜져")
+        # 창을 닫아도 프로세스가 안 죽으면 교체 배치가 영원히 기다린다.
+        # 설정 저장(on_close) 뒤에는 강제 종료 타이머로 확실히 끝낸다.
+        try:
+            timer = threading.Timer(2.0, lambda: os._exit(0))
+            timer.daemon = True
+            timer.start()
+        except Exception:
+            pass
         self.on_close()
 
     # ------------------------------------------------------------------ 클립보드 폴링
