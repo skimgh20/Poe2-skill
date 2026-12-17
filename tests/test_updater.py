@@ -417,6 +417,72 @@ class CleanupTest(unittest.TestCase):
         self.assertTrue(os.path.exists(legacy))
         self.assertTrue(os.path.exists(canonical))
 
+    def test_cleanup_retries_until_old_process_releases_file(self):
+        # 업데이트 직후: 옛 프로세스가 아직 살아 있어 .old.exe 가 잠겨 있다.
+        # 한 번만 시도하면 찌꺼기가 남으므로, 잠금이 풀릴 때까지 재시도해야 한다.
+        current = self.write(updater.ASSET_NAME)
+        backup = self.write(updater.ASSET_NAME + ".old.exe")
+        real_remove = os.remove
+        attempts = {"n": 0}
+
+        def flaky_remove(path):
+            if path == backup:
+                attempts["n"] += 1
+                if attempts["n"] <= 4:
+                    raise PermissionError(13, "locked", path)
+            return real_remove(path)
+
+        sleeps = []
+        with mock.patch.object(updater.os, "remove", flaky_remove):
+            removed = updater.cleanup_leftovers(
+                current, retries=5, delay=2.0, sleep=sleeps.append)
+        self.assertIn(backup, removed)
+        self.assertFalse(os.path.exists(backup))
+        self.assertTrue(os.path.exists(current))
+        self.assertEqual(sleeps, [2.0, 2.0])
+
+    def test_cleanup_async_retries_in_background(self):
+        current = self.write(updater.ASSET_NAME)
+        legacy = self.write(updater.LEGACY_ASSET_NAME)
+        backup = self.write(updater.ASSET_NAME + ".old.exe")
+        thread = updater.cleanup_leftovers_async(current, retries=3, delay=0.01)
+        self.assertIsNotNone(thread)
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(os.path.exists(legacy))
+        self.assertFalse(os.path.exists(backup))
+        self.assertTrue(os.path.exists(current))
+
+    def test_cleanup_from_renamed_copy_removes_legacy(self):
+        # 사용자가 바꾼 이름(예: 다운로드 복사본)으로 실행해도 옛 이름
+        # 복사본은 정리한다. 자기 자신은 지우지 않는다.
+        current = self.write("PoE2-Helper (1).exe")
+        legacy = self.write(updater.LEGACY_ASSET_NAME)
+        removed = updater.cleanup_leftovers(current)
+        self.assertIn(legacy, removed)
+        self.assertFalse(os.path.exists(legacy))
+        self.assertTrue(os.path.exists(current))
+
+
+class LaunchEnvTest(unittest.TestCase):
+    def test_launch_resets_pyinstaller_environment(self):
+        # _PYI_* 를 상속하면 새 버전이 옛 _MEI 폴더를 공유해
+        # "Failed to remove temporary directory" 경고가 뜬다.
+        calls = []
+        fake_env = {"PATH": "x", "_PYI_ARCHIVE_FILE": "old.exe",
+                    "_PYI_APPLICATION_HOME_DIR": "C:/Temp/_MEI123",
+                    "_PYI_PARENT_PROCESS_LEVEL": "1", "_MEIPASS2": "C:/Temp/_MEI123"}
+        with mock.patch.dict(os.environ, fake_env, clear=True):
+            updater._launch("C:/app/PoE2-Helper.exe",
+                            popen=lambda cmd, **kw: calls.append((cmd, kw)))
+        self.assertEqual(len(calls), 1)
+        env = calls[0][1]["env"]
+        self.assertEqual(env.get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
+        self.assertEqual(env.get("PATH"), "x")
+        for key in fake_env:
+            if key != "PATH":
+                self.assertNotIn(key, env)
+
 
 class ApplyTest(unittest.TestCase):
     def test_not_frozen_refuses_with_release_link(self):
@@ -482,8 +548,8 @@ class VersionSourceTest(unittest.TestCase):
         path = os.path.join(ROOT, "poe2_helper", "updater.py")
         with open(path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
-        allowed = {"errno", "json", "os", "re", "shutil", "subprocess",
-                   "time", "sys", "tempfile",
+        allowed = {"errno", "json", "os", "re", "shutil", "stat",
+                   "subprocess", "threading", "time", "sys", "tempfile",
                    "urllib", "dataclasses", "typing", "__future__"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

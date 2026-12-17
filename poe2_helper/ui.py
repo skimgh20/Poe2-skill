@@ -184,9 +184,11 @@ class DuelistHelperApp:
         self._render_item_hint()
         self._poll_clipboard()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-        # 업데이트 찌꺼기(.old.exe 등)와 옛 이름 복사본 정리 — 실패해도 조용히 넘어간다.
+        # 업데이트 찌꺼기(.old.exe 등)와 옛 이름 복사본 정리.
+        # 업데이트 직후엔 옛 프로세스가 아직 살아 있어 .old.exe 가 잠겨
+        # 있으니, 백그라운드에서 재시도하며 지운다(실패해도 조용히 넘어감).
         try:
-            updater.cleanup_leftovers()
+            updater.cleanup_leftovers_async()
         except Exception:
             pass
         # 시작 직후 백그라운드로 새 버전만 확인한다(실패해도 조용히 넘어감).

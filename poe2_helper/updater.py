@@ -13,8 +13,8 @@
    ``.old.exe`` 로 이름 바꾼 뒤(윈도우는 실행 중 파일도 이름 변경은
    허용한다) 새 파일을 그 자리에 넣고 바로 다시 실행한다.
    옛 이름(PoE2-Duelist-Helper.exe)으로 실행 중이면 새 이름 자리에
-   넣어서 파일이 두 개로 남지 않게 하고, 남은 옛 파일은 다음 시작 때
-   정리한다. 배치 파일 방식은 실기기에서 재시작이 안 돼서 버렸다.
+   넣어서 파일이 두 개로 남지 않게 하고, 남은 옛 파일은 재시작한
+   새 버전이 옛 프로세스 종료 뒤 재시도하며 정리한다. 배치 파일 방식은 실기기에서 재시작이 안 돼서 버렸다.
 
 설정은 ``%APPDATA%\\PoE2Helper\\settings.json`` 에 따로 저장되므로
 EXE 를 교체해도 등록 장비·캠페인 체크가 그대로 남는다.
@@ -31,6 +31,8 @@ import json
 import os
 import re
 import shutil
+import stat
+import threading
 import subprocess
 import sys
 import tempfile
@@ -424,9 +426,26 @@ def target_exe_path(current_exe: str) -> str:
     return current
 
 
+def _restart_env() -> dict:
+    """새 버전을 독립 프로세스로 띄우기 위한 환경변수.
+
+    PyInstaller onefile 은 ``_PYI_*`` 환경변수로 부모-자식 프로세스를
+    구분한다. 이걸 그대로 상속하면 새 버전이 옛 앱의 하위 프로세스로
+    취급돼 옛 ``_MEI`` 임시 폴더를 공유하고, 옛 앱이 종료할 때 그
+    폴더를 못 지워 "Failed to remove temporary directory" 경고창이 뜬다.
+    공식 방법인 ``PYINSTALLER_RESET_ENVIRONMENT=1`` 을 켜고, 옛
+    PyInstaller 호환을 위해 내부 변수도 함께 제거한다.
+    """
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("_PYI_") and key != "_MEIPASS2"}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def _launch(exe_path: str, popen=None) -> None:
     run = popen or subprocess.Popen
     kwargs = {"cwd": os.path.dirname(os.path.abspath(exe_path)) or ".",
+              "env": _restart_env(),
               "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
               "stderr": subprocess.DEVNULL, "close_fds": True}
     if os.name == "nt":
@@ -514,26 +533,17 @@ def replace_and_restart(new_exe: str, current_exe: Optional[str] = None,
     return target
 
 
-def cleanup_leftovers(exe_path: Optional[str] = None) -> list:
-    """업데이트 찌꺼기와 옛 이름 복사본을 정리한다. 지운 경로 목록 반환.
-
-    - ``.old.exe`` / ``.update.exe`` / ``.update.tmp`` 찌꺼기
-    - 새 이름으로 실행 중일 때 옆에 남은 옛 이름 파일
-      (같은 폴더의 정확한 옛 이름만. 다른 파일은 건드리지 않는다)
-    실행 중인 파일은 지우지 않고, 실패하면 조용히 다음 시작에 다시 시도한다.
-    """
-    if exe_path is None:
-        if not is_frozen():
-            return []
-        exe_path = current_exe_path()
-    current = os.path.abspath(exe_path)
+def _cleanup_targets(current: str) -> list:
+    """정리 대상 경로 목록. 실행 중인 파일 자체는 빼고 돌려준다."""
     folder = os.path.dirname(current)
     names = [ASSET_NAME + ".old.exe", LEGACY_ASSET_NAME + ".old.exe",
              ASSET_NAME + ".update.exe", LEGACY_ASSET_NAME + ".update.exe",
              ASSET_NAME + ".update.tmp", LEGACY_ASSET_NAME + ".update.tmp",
              os.path.basename(current) + ".old.exe",
              os.path.basename(current) + ".update.tmp"]
-    if os.path.basename(current).lower() == ASSET_NAME.lower():
+    # 옛 이름으로 실행 중이 아니면 옆에 남은 옛 이름 복사본도 정리한다.
+    # 새 이름이든 사용자가 바꾼 이름이든, 옛 이름 파일은 구버전 찌꺼기다.
+    if os.path.basename(current).lower() != LEGACY_ASSET_NAME.lower():
         names.append(LEGACY_ASSET_NAME)
     # 고유 이름으로 받은 임시 파일 찌꺼기도 정리한다. 접두사가 정확히
     # 맞는 .tmp 만 건드리고, 다른 파일은 그대로 둔다.
@@ -551,18 +561,95 @@ def cleanup_leftovers(exe_path: Optional[str] = None) -> list:
     except OSError as exc:
         _log(f"cleanup list failed folder={folder} "
              f"error={_error_detail(exc)}")
-    removed = []
+    targets = []
     for name in dict.fromkeys(names):
         path = os.path.join(folder, name)
         if os.path.abspath(path).lower() == current.lower():
             continue
-        try:
-            os.remove(path)
-            removed.append(path)
-            _log(f"cleanup removed {path}")
-        except OSError:
-            pass
+        targets.append(path)
+    return targets
+
+
+def _try_remove(path: str) -> bool:
+    """파일 하나를 지운다. 없으면 성공으로 본다. 읽기 전용이면 풀고 재시도."""
+    try:
+        os.remove(path)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    # 읽기 전용 속성이면 삭제가 막힌다 — 속성을 풀고 한 번 더 시도한다.
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        os.remove(path)
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_leftovers(exe_path: Optional[str] = None, retries: int = 1,
+                      delay: float = 2.0, sleep=None) -> list:
+    """업데이트 찌꺼기와 옛 이름 복사본을 정리한다. 지운 경로 목록 반환.
+
+    - ``.old.exe`` / ``.update.exe`` / ``.update.tmp`` 찌꺼기
+    - 옛 이름으로 실행 중이 아닐 때 옆에 남은 옛 이름 파일
+      (같은 폴더의 정확한 옛 이름만. 다른 파일은 건드리지 않는다)
+
+    업데이트 직후 재시작한 새 버전이 이걸 부르면, 옛 프로세스가 아직
+    살아 있어 ``.old.exe`` 가 잠겨 삭제가 실패한다(옛 앱은 약 2초 뒤
+    강제 종료된다). 그래서 한 번만 시도하면 찌꺼기가 영영 남는다.
+    retries 만큼 delay 간격으로 다시 시도해 옛 프로세스가 죽은 뒤에
+    지운다. 실행 중인 파일 자체는 지우지 않는다.
+    """
+    if exe_path is None:
+        if not is_frozen():
+            return []
+        exe_path = current_exe_path()
+    current = os.path.abspath(exe_path)
+    wait = sleep or time.sleep
+    removed = []
+    for attempt in range(max(1, retries)):
+        remaining = []
+        for path in _cleanup_targets(current):
+            if not os.path.exists(path):
+                continue
+            if _try_remove(path):
+                removed.append(path)
+                _log(f"cleanup removed {path}")
+            else:
+                remaining.append(path)
+        if not remaining:
+            break
+        if attempt + 1 < max(1, retries):
+            wait(delay)
+        else:
+            _log(f"cleanup gave up remaining={remaining}")
     return removed
+
+
+def cleanup_leftovers_async(exe_path: Optional[str] = None,
+                            retries: int = 15, delay: float = 2.0):
+    """정리를 백그라운드 스레드에서 재시도하며 돌린다. 스레드 반환.
+
+    시작 화면을 막지 않으면서, 옛 프로세스가 죽고 백신 검사가 끝날
+    때까지(최대 약 30초) 찌꺼기 삭제를 계속 시도한다.
+    """
+    if exe_path is None and not is_frozen():
+        return None
+
+    def work():
+        try:
+            cleanup_leftovers(exe_path, retries=retries, delay=delay)
+        except Exception as exc:  # 정리 실패가 앱을 죽이면 안 된다
+            _log(f"cleanup async failed error={_error_detail(exc)}")
+
+    thread = threading.Thread(target=work, daemon=True,
+                              name="poe2-cleanup")
+    thread.start()
+    return thread
 
 
 def apply_update(release: ReleaseInfo, opener=None,
