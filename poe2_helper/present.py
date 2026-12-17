@@ -300,6 +300,13 @@ def _caution_label(ev: Evaluation) -> Optional[str]:
     return None
 
 
+def _swap_target(comp: Optional[Comparison]) -> str:
+    """반지·부적처럼 여러 칸이면 교체할 칸 이름. 아니면 빈 문자열."""
+    if comp is not None and len(comp.compared_keys) > 1 and comp.gear_key:
+        return gear_label(comp.gear_key, comp.current)
+    return ""
+
+
 def final_verdict(ev: Evaluation, comp: Optional[Comparison] = None,
                   notify_unregistered: bool = True) -> FinalVerdict:
     """빌드 적합도 + 현재 장비 비교를 합친 최종 판정 하나.
@@ -329,16 +336,18 @@ def final_verdict(ev: Evaluation, comp: Optional[Comparison] = None,
                             "지금 낀 장비야. 더 좋은 게 나오면 그때 교체해.")
 
     if comp.outcome == "better":
+        target = _swap_target(comp)
+        swap = f"{target}와 교체해." if target else "바로 교체해."
         if caution:
             return FinalVerdict("임시", caution,
                                 "지금 장비보다 수치상 나아 보여도, "
                                 "확인할 게 남아 있어.")
         if base == "확정":
             return FinalVerdict("확정", "🟢 확정 · 바로 착용",
-                                "빌드에도 맞고 지금 장비보다 나아. 바로 교체해.")
+                                f"빌드에도 맞고 지금 장비보다 나아. {swap}")
         return FinalVerdict("임시", "🟡 임시 · 일단 착용",
                             "빌드 적합도는 낮지만 지금 장비보다 나아서 "
-                            "일단 쓰는 게 나아. 더 좋은 게 나오면 교체해.")
+                            f"일단 쓰는 게 나아. {swap}")
 
     if comp.outcome == "similar":
         if caution:
@@ -378,13 +387,23 @@ def comparison_lines(comp: Optional[Comparison], slot_label: str = "") -> List[L
         out.append(("warn", f"• {where}현재 장비가 등록 안 됐어. 착용 장비를 게임에서 "
                             "Ctrl+C 한 뒤 '📌 현재 장비로 등록'을 눌러줘."))
         return out
+    target = gear_label(comp.gear_key, comp.current) if comp.gear_key else ""
     if comp.same_item:
-        out.append(("body_bullet", "• 지금 등록된 착용 장비와 같은 아이템이야."))
+        where = f"{target}에 " if target else ""
+        out.append(("body_bullet",
+                    f"• 지금 등록된 {where}착용 장비와 같은 아이템이야."))
         return out
     cur_name = comp.current.name or comp.current.base or "현재 장비"
+    # 반지·부적은 어느 칸과 교체하는지가 핵심이라 맨 위에 굵게 보여준다.
+    # (예전에는 맨 아래 작은 글씨라 반지 1만 비교하는 것처럼 보였다.)
+    if target:
+        line = f"• 교체 대상: {target} · {cur_name}"
+        if len(comp.compared_keys) > 1:
+            line += (f" (등록된 {comp.new.slot_label} {len(comp.compared_keys)}개 "
+                     "전부 비교해서 더 약한 쪽)")
+        out.append(("skill", line))
     out.append(("body_bullet", f"• {comp.summary}"))
     out.append(("note", comp.reason))
-    out.append(("dim", f"비교 대상: {gear_label(comp.gear_key, comp.current)} · {cur_name}"))
     return out
 
 

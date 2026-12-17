@@ -21,11 +21,20 @@ from .items import Item, parse_item
 WEAPON_SLOTS = ("weapon_1h", "weapon_2h", "other_weapon", "wand", "sceptre", "staff")
 OFFHAND_SLOTS = ("shield", "focus", "quiver")
 GEAR_KEY_LABEL = {"weapon": "무기", "offhand": "보조 장비",
-                  "ring1": "반지 1", "ring2": "반지 2"}
+                  "ring1": "반지 1", "ring2": "반지 2",
+                  "charm1": "부적 1", "charm2": "부적 2", "charm3": "부적 3",
+                  "charm4": "부적 4", "charm5": "부적 5", "charm6": "부적 6"}
+
+# 한 번에 여러 개 끼는 슬롯. 반지는 2개, 부적은 1.0 기준 최대 6개까지.
+# 새 아이템은 등록된 전부와 비교해서 더 약한 쪽과 교체하는 기준으로 본다.
+MULTI_SLOT_KEYS = {
+    "ring": ("ring1", "ring2"),
+    "charm": ("charm1", "charm2", "charm3", "charm4", "charm5", "charm6"),
+}
 
 
 def slot_group(slot: str) -> str:
-    """등록·비교 단위. 반지는 두 개라 ring1/ring2 로 따로 둔다."""
+    """등록·비교 단위. 반지·부적은 여러 개라 번호를 붙여 따로 둔다."""
     if slot in WEAPON_SLOTS:
         return "weapon"
     if slot in OFFHAND_SLOTS:
@@ -56,25 +65,30 @@ def normalize_gear(raw) -> Dict[str, str]:
 def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str, Item]:
     """아이템 원문을 현재 장비로 등록한 새 dict 와 등록 키를 돌려준다.
 
-    반지는 빈 칸부터 채우고, 같은 이름이면 그 칸을 덮어쓴다.
-    두 칸이 다 차 있으면 먼저 등록한 쪽을 교체한다(번갈아 등록하면 순환).
+    반지·부적은 같은 이름이면 그 칸을 덮어쓰고, 아니면 빈 칸부터 채운다.
+    칸이 다 차 있으면 가장 먼저 등록한 칸을 교체한다. 교체한 칸은
+    dict 맨 뒤로 보내서 다음 등록 때는 그다음으로 오래된 칸이 교체된다
+    (예전 코드는 항상 ring1 만 덮어써서 ring2 가 영영 안 바뀌었다).
     """
     item = parse_item(text)
     gear = dict(normalize_gear(gear))
-    if item.slot == "ring":
-        keys = ["ring1", "ring2"]
+    if item.slot in MULTI_SLOT_KEYS:
+        keys = MULTI_SLOT_KEYS[item.slot]
         target = None
-        for key in keys:
-            if key not in gear:
-                target = key
-                break
-            if parse_item(gear[key]).name == item.name and item.name:
-                target = key
-                break
+        if item.name:
+            for key in keys:
+                if key in gear and parse_item(gear[key]).name == item.name:
+                    target = key
+                    break
         if target is None:
-            target = keys[0]
-            # 교체한 칸을 뒤로 보내 다음 등록 때 다른 반지가 교체되게 한다.
-            gear.pop(target)
+            for key in keys:
+                if key not in gear:
+                    target = key
+                    break
+        if target is None:
+            # dict 순서 = 등록 순서. 이 슬롯에서 가장 오래된 칸을 교체한다.
+            target = next(k for k in gear if k in keys)
+        gear.pop(target, None)
         gear[target] = text
         return gear, target, item
     key = slot_group(item.slot)
@@ -85,7 +99,9 @@ def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str,
 def registered_items(gear: Dict[str, str]) -> List[Tuple[str, Item]]:
     """등록된 장비를 (키, 아이템) 목록으로. 표시 순서 고정."""
     order = ["weapon", "offhand", "helmet", "body", "gloves", "boots",
-             "amulet", "ring1", "ring2", "belt", "jewel"]
+             "amulet", "ring1", "ring2", "belt",
+             "charm1", "charm2", "charm3", "charm4", "charm5", "charm6",
+             "jewel"]
     gear = normalize_gear(gear)
     keys = [k for k in order if k in gear] + [k for k in gear if k not in order]
     return [(k, parse_item(gear[k])) for k in keys]
@@ -181,6 +197,10 @@ _DAMAGE_METRICS = [
     ("minion_damage", "소환수 피해", "%", 0.3),
     ("phys_pct", "물리 피해", "%", 0.15),
     ("ele_pct", "원소 피해", "%", 0.2),
+    # 부적 전용 옵션 (다른 슬롯에는 안 붙는다)
+    ("charm_duration_pct", "부적 지속 시간 증가", "%", 0.15),
+    ("charm_life_recovery", "사용 시 생명력 회복", "", 0.02),
+    ("charm_mana_recovery", "사용 시 마나 회복", "", 0.01),
 ]
 
 
@@ -209,6 +229,8 @@ class Comparison:
     verdict: str = "➖ 비슷함 · 지금 거 유지"
     reason: str = ""
     same_item: bool = False
+    # 반지·부적처럼 여러 개와 비교했을 때 비교한 칸 전부 (표시용).
+    compared_keys: List[str] = field(default_factory=list)
     phys_dps_diff_pct: Optional[float] = None
     total_dps_diff_pct: Optional[float] = None
 
@@ -276,6 +298,9 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
         diffs[key] = diff
         if diff:
             deltas.append(Delta(key, label, diff, unit))
+            # 부적 저항은 발동 중 임시 버프라 상시 저항보다 가볍게 본다.
+            if new.slot == "charm" and key.endswith("_res"):
+                weight *= 0.3
             points += diff * weight
 
     # --- DPS 에 안 잡히는 딜 옵션 ---
@@ -289,6 +314,18 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
             deltas.append(Delta(key, label, diff, unit))
             points += diff * weight
 
+    # --- 부적 기본 수치 (지속 시간 길수록, 소모 충전 적을수록 좋다) ---
+    if new.slot == "charm" or current.slot == "charm":
+        for key, label, unit, weight in (
+                ("charm_duration", "부적 지속 시간", "초", 3.0),
+                ("charm_charges_max", "최대 충전", "", 0.1),
+                ("charm_charges_used", "소모 충전", "", -0.2)):
+            diff = (new.base_stats.get(key, 0) or 0) - \
+                   (current.base_stats.get(key, 0) or 0)
+            if diff:
+                deltas.append(Delta(key, label, diff, unit))
+                points += diff * weight
+
     comp.deltas = deltas
     comp.points = round(points, 1)
 
@@ -297,17 +334,23 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
                        ("fire_res", "cold_res", "lightning_res"))
     worst_res = min(diffs[k] for k in ("fire_res", "cold_res", "lightning_res"))
     danger = []
-    if diffs["life"] <= -50:
-        danger.append(f"생명이 {abs(diffs['life']):.0f}나 떨어져")
-    if worst_res <= -30:
-        danger.append("원소 저항 하나가 30% 넘게 떨어져")
-    elif ele_res_loss <= -45:
-        danger.append("원소 저항 합이 크게 떨어져")
-    if diffs["move_speed"] <= -10:
-        danger.append("이동 속도가 크게 느려져")
+    # 부적 저항은 발동 중에만 붙는 임시 버프라 상시 생존 급락으로 보지 않는다.
+    if new.slot != "charm":
+        if diffs["life"] <= -50:
+            danger.append(f"생명이 {abs(diffs['life']):.0f}나 떨어져")
+        if worst_res <= -30:
+            danger.append("원소 저항 하나가 30% 넘게 떨어져")
+        elif ele_res_loss <= -45:
+            danger.append("원소 저항 합이 크게 떨어져")
+        if diffs["move_speed"] <= -10:
+            danger.append("이동 속도가 크게 느려져")
 
-    gains = [d.text for d in deltas if d.diff > 0][:3]
-    losses = [d.text for d in deltas if d.diff < 0][:3]
+    def _is_gain(d: Delta) -> bool:
+        # 소모 충전은 적을수록 좋다.
+        return d.diff < 0 if d.key == "charm_charges_used" else d.diff > 0
+
+    gains = [d.text for d in deltas if _is_gain(d)][:3]
+    losses = [d.text for d in deltas if not _is_gain(d)][:3]
 
     if danger and points < 15:
         comp.verdict = "❌ 교체 비추천"
@@ -328,18 +371,26 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
 
     if "unique" in (new.rarity, current.rarity) and not comp.same_item:
         comp.reason += " 고유 효과는 수치에 안 잡히니 그것만 따로 확인해."
+    if new.slot == "charm" and current.base and new.base and \
+            current.base != new.base:
+        comp.reason += " 부적 종류가 달라 발동 조건이 다르니 그건 따로 봐."
     return comp
 
 
 def find_comparison(gear: Dict[str, str], new: Item) -> Optional[Comparison]:
     """새 아이템과 비교할 현재 장비를 찾아 비교 결과를 돌려준다.
 
-    반지는 두 개 다 비교해서 바꾸기 더 좋은 쪽을 보여준다.
+    반지·부적은 등록된 전부와 비교해서 더 약한 쪽(교체 대상)을 고른다.
+    고르는 기준은 판정 결과(교체 추천 > 비슷함 > 비추천)를 먼저 보고,
+    그다음 점수 차가 큰 쪽이다. 점수만 보면 생명 급락으로 막힌 쪽이
+    점수가 높아서 골라지는 경우가 있어, 그때는 다른 쪽과 바꾸는 게 맞다.
     등록된 같은 슬롯 장비가 없으면 None.
     """
     gear = normalize_gear(gear)
-    if new.slot == "ring":
-        keys = [k for k in ("ring1", "ring2") if k in gear]
+    if new.slot in MULTI_SLOT_KEYS:
+        keys = [k for k in MULTI_SLOT_KEYS[new.slot] if k in gear]
+        if new.slot in gear:  # 옛 단일 키로 저장된 경우도 비교한다.
+            keys.append(new.slot)
     else:
         key = slot_group(new.slot)
         keys = [key] if key in gear else []
@@ -347,6 +398,8 @@ def find_comparison(gear: Dict[str, str], new: Item) -> Optional[Comparison]:
         return None
     comps = [compare_items(parse_item(gear[k]), new, gear_key=k) for k in keys]
     for comp in comps:
+        comp.compared_keys = list(keys)
         if comp.same_item:
             return comp
-    return max(comps, key=lambda c: c.points)
+    outcome_rank = {"better": 2, "similar": 1, "worse": 0}
+    return max(comps, key=lambda c: (outcome_rank.get(c.outcome, 0), c.points))

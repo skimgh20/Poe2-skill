@@ -55,6 +55,7 @@ SLOT_LABEL = {
     "amulet": "목걸이",
     "ring": "반지",
     "belt": "허리띠",
+    "charm": "부적",
     "jewel": "주얼",
     "quiver": "화살통",
     "other_weapon": "기타 무기",
@@ -76,6 +77,8 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("장화", "boots"), ("boots", "boots"),
     ("목걸이", "amulet"), ("amulet", "amulet"),
     ("반지", "ring"), ("ring", "ring"),
+    # 부적(Charm)은 허리띠 슬롯에 여러 개 낀다. 탈리스만(무기)과 다르다.
+    ("부적", "charm"), ("charm", "charm"),
     ("허리띠", "belt"), ("belt", "belt"),
     ("주얼", "jewel"), ("jewel", "jewel"),
     ("화살통", "quiver"), ("quiver", "quiver"),
@@ -252,6 +255,13 @@ MOD_PATTERNS: List[Tuple[str, str, re.Pattern]] = [
     ("freeze", _EN, re.compile(r"freeze|chill", re.I)),
     ("rarity", _KR, re.compile(r"아이템 희귀도\s*(\d+(?:\.\d+)?)\s*%")),
     ("rarity", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased rarity of items found", re.I)),
+    # --- 부적 전용 ---
+    ("charm_duration_pct", _KR, re.compile(r"부적 지속 시간\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("charm_duration_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased charm duration", re.I)),
+    ("charm_life_recovery", _KR, re.compile(r"사용 시 생명력\s*(\d+) 회복")),
+    ("charm_life_recovery", _EN, re.compile(r"recovers? (\d+) life (?:when used|on use)", re.I)),
+    ("charm_mana_recovery", _KR, re.compile(r"사용 시 마나\s*(\d+) 회복")),
+    ("charm_mana_recovery", _EN, re.compile(r"recovers? (\d+) mana (?:when used|on use)", re.I)),
     ("flask", _KR, re.compile(r"플라스크.{0,12}(회복|충전)")),
     ("flask", _EN, re.compile(r"flask.{0,20}(recovery|charges)", re.I)),
     ("companion", _KR, re.compile(r"소환수|반려수|종자")),
@@ -301,6 +311,9 @@ MOD_LABEL = {
     "bleed": "출혈",
     "freeze": "동결/빙결",
     "rarity": "아이템 희귀도",
+    "charm_duration_pct": "부적 지속 시간 %",
+    "charm_life_recovery": "사용 시 생명력 회복",
+    "charm_mana_recovery": "사용 시 마나 회복",
     "flask": "플라스크",
     "companion": "소환수/종자",
     "stun": "기절",
@@ -356,6 +369,12 @@ BASE_STAT_PATTERNS = [
     ("block", re.compile(r"^chance to block:\s*(\d+)", re.I)),
     ("range", re.compile(r"^무기 사거리:?\s*(\d+(?:\.\d+)?)")),
     ("range", re.compile(r"^weapon range:?\s*(\d+(?:\.\d+)?)", re.I)),
+    # 부적 기본 수치: 지속 시간 / 소모·최대 충전
+    ("charm_duration", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*지속")),
+    ("charm_duration", re.compile(r"^지속 시간:?\s*(\d+(?:\.\d+)?)\s*초")),
+    ("charm_duration", re.compile(r"^lasts (\d+(?:\.\d+)?) seconds", re.I)),
+    ("charm_charges_kr", re.compile(r"충전\s*(\d+)\s*개\s*중\s*(\d+)\s*개\s*소모")),
+    ("charm_charges_en", re.compile(r"consumes (\d+) of (\d+) charges", re.I)),
 ]
 
 _PAREN_RE = re.compile(r"\([^)]*\)")
@@ -615,6 +634,12 @@ def parse_item(text: str) -> Item:
             if key in ("phys", "ele"):
                 item.base_stats[key + "_min"] = float(mm.group(1))
                 item.base_stats[key + "_max"] = float(mm.group(2))
+            elif key == "charm_charges_kr":
+                item.base_stats["charm_charges_max"] = float(mm.group(1))
+                item.base_stats["charm_charges_used"] = float(mm.group(2))
+            elif key == "charm_charges_en":
+                item.base_stats["charm_charges_used"] = float(mm.group(1))
+                item.base_stats["charm_charges_max"] = float(mm.group(2))
             else:
                 item.base_stats[key] = float(mm.group(1))
             stat_hit = True

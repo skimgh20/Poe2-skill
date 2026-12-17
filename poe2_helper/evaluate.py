@@ -132,6 +132,15 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "all_res": (4, 12), "fire_res": (3, 30), "cold_res": (3, 30),
         "lightning_res": (3, 30), "spirit": (3, 30),
     },
+    # 부적은 발동 조건이 종류마다 달라 수치만으로 우열을 단정하기 어렵다.
+    # 저항 버프·지속 시간·회복만 가볍게 본다.
+    "charm": {
+        "fire_res": (6, 25), "cold_res": (6, 25), "lightning_res": (6, 25),
+        "chaos_res": (6, 18), "charm_duration_pct": (8, 30),
+        "charm_life_recovery": (6, 100), "charm_mana_recovery": (4, 60),
+        "rarity": (4, 20), "flask": (3, 0), "freeze": (4, 0),
+        "bleed": (4, 0), "stun": (4, 0),
+    },
     "unknown": {
         "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
         "lightning_res": (4, 30), "move_speed": (6, 25), "attack_speed": (5, 12),
@@ -239,6 +248,13 @@ CASTER_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "other_weapon": {
         "spell_pct": (8, 25), "minion_skills": (10, 2), "cast_speed": (6, 12),
         "life": (4, 70), "all_res": (4, 12), "chaos_pct": (5, 25), "dot_pct": (5, 15),
+    },
+    "charm": {
+        "fire_res": (6, 25), "cold_res": (6, 25), "lightning_res": (6, 25),
+        "chaos_res": (6, 18), "charm_duration_pct": (8, 30),
+        "charm_life_recovery": (6, 100), "charm_mana_recovery": (4, 60),
+        "rarity": (4, 20), "flask": (3, 0), "freeze": (4, 0),
+        "bleed": (4, 0), "stun": (4, 0),
     },
     "unknown": {
         "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
@@ -402,6 +418,9 @@ def _build_bias(build_id: str, build) -> Dict[str, float]:
 
 def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
+    if slot == "charm":
+        # 부적은 생명력·저항 상시 옵션이 붙는 슬롯이 아니라 누락으로 세지 않는다.
+        return []
     build = data.get_build(build_id)
     if build.get("key_damage"):
         # 새 직업 빌드: 데이터에 적힌 핵심 피해/스킬 레벨 옵션으로 본다.
@@ -567,6 +586,12 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
         if total_def > 0:
             base_score = min(8.0, total_def / 200.0)
             ev.max_score += 8.0
+    elif item.slot == "charm":
+        duration = item.base_stats.get("charm_duration", 0)
+        if duration > 0:
+            base_score = min(8.0, duration * 2.0)
+            ev.max_score += 8.0
+            ev.notes.append(f"부적 지속 시간 {duration:.1f}초 (발동 조건은 종류마다 달라)")
     ev.score += base_score
 
     ev.ratio = min(1.0, ev.score / ev.max_score) if ev.max_score else 0.0

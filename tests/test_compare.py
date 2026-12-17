@@ -114,6 +114,23 @@ def ring(name, life, fire):
 """
 
 
+def charm(name, duration, used, extra="화염 저항 +25%"):
+    return f"""아이템 종류: 부적
+아이템 희귀도: 마법
+{name}
+루비 부적
+--------
+요구사항:
+레벨: 5
+--------
+아이템 레벨: 30
+--------
+{duration:.2f}초 지속
+사용 시 충전 40개 중 {used}개 소모
+{extra}
+"""
+
+
 class RegisterGearTest(unittest.TestCase):
     def test_register_and_persist_roundtrip(self):
         gear, key, item = compare.register_gear({}, samples.KO_BODY)
@@ -138,6 +155,31 @@ class RegisterGearTest(unittest.TestCase):
         gear, key, _ = compare.register_gear(gear, ring("첫 반지", 45, 15))
         self.assertEqual(key, "ring1")
         self.assertAlmostEqual(parse_item(gear["ring1"]).value("life"), 45)
+
+    def test_full_ring_slots_rotate_oldest_first(self):
+        # 칸이 다 찬 뒤 재등록하면 반지 1만 계속 덮어쓰면 안 된다.
+        gear, _, _ = compare.register_gear({}, ring("A 반지", 10, 1))
+        gear, _, _ = compare.register_gear(gear, ring("B 반지", 10, 1))
+        gear, key, _ = compare.register_gear(gear, ring("C 반지", 10, 1))
+        self.assertEqual(key, "ring1")
+        gear, key, _ = compare.register_gear(gear, ring("D 반지", 10, 1))
+        self.assertEqual(key, "ring2")
+        self.assertEqual(parse_item(gear["ring1"]).name, "C 반지")
+        self.assertEqual(parse_item(gear["ring2"]).name, "D 반지")
+
+    def test_charms_registered_separately_up_to_six(self):
+        gear = {}
+        keys = []
+        for i in range(6):
+            gear, key, item = compare.register_gear(
+                gear, charm(f"부적{i + 1}", 3.0, 20))
+            keys.append(key)
+            self.assertEqual(item.slot, "charm")
+        self.assertEqual(keys, [f"charm{i + 1}" for i in range(6)])
+        self.assertIn("부적 6", compare.gear_summary(gear))
+        # 일곱 번째는 가장 오래된 부적 1을 교체한다.
+        gear, key, _ = compare.register_gear(gear, charm("새 부적", 4.0, 20))
+        self.assertEqual(key, "charm1")
 
     def test_weapon_group_compares_across_types(self):
         gear, _, _ = compare.register_gear({}, samples.KO_WITCH_WAND)
@@ -196,6 +238,71 @@ class CompareItemsTest(unittest.TestCase):
         comp = compare.find_comparison(gear, parse_item(ring("새 반지", 60, 30)))
         self.assertEqual(comp.current.name, "약한 반지")
         self.assertTrue(comp.verdict.startswith("✅"))
+
+    def test_ring2_weaker_is_replacement_target(self):
+        # 약한 쪽이 반지 2면 반지 2와 비교·교체 기준으로 판정해야 한다.
+        gear, _, _ = compare.register_gear({}, ring("강한 반지", 80, 40))
+        gear, _, _ = compare.register_gear(gear, ring("약한 반지", 20, 5))
+        item = parse_item(ring("새 반지", 60, 30))
+        comp = compare.find_comparison(gear, item)
+        self.assertEqual(comp.gear_key, "ring2")
+        self.assertEqual(comp.compared_keys, ["ring1", "ring2"])
+        self.assertEqual(comp.outcome, "better")
+        text = "\n".join(t for _s, t in present.evaluation_lines(
+            evaluate(item, "charged_slash"), comparison=comp))
+        self.assertIn("교체 대상: 반지 2 · 약한 반지", text)
+        self.assertIn("등록된 반지 2개 전부 비교", text)
+        self.assertIn("반지 2와 교체해", text)
+
+    def test_ring_survival_crash_does_not_block_other_ring(self):
+        # 반지 1과는 생명 급락으로 막혀도, 반지 2와 바꾸면 나으면 그쪽이 대상.
+        gear, _, _ = compare.register_gear({}, """아이템 종류: 반지
+아이템 희귀도: 희귀
+생명 반지
+금 반지
+--------
+아이템 레벨: 50
+--------
+최대 생명력 +150
+""")
+        gear, _, _ = compare.register_gear(
+            gear, ring("균형 반지", 50, 20) + "냉기 저항 +20%\n번개 저항 +20%\n")
+        item = parse_item(ring("새 반지", 60, 20)
+                          + "냉기 저항 +20%\n번개 저항 +20%\n물리 피해 3-7 추가\n")
+        comp = compare.find_comparison(gear, item)
+        self.assertEqual(comp.gear_key, "ring2")
+        self.assertEqual(comp.outcome, "better")
+
+    def test_charm_compares_against_weakest_of_all(self):
+        gear = {}
+        gear, _, _ = compare.register_gear(gear, charm("강한 부적", 4.0, 20))
+        gear, _, _ = compare.register_gear(gear, charm("약한 부적", 3.0, 40))
+        gear, _, _ = compare.register_gear(gear, charm("중간 부적", 3.5, 30))
+        item = parse_item(charm("새 부적", 4.0, 20,
+                                "화염 저항 +25%\n부적 지속 시간 30% 증가"))
+        self.assertEqual(item.slot, "charm")
+        self.assertEqual(item.base_stats["charm_duration"], 4.0)
+        self.assertEqual(item.base_stats["charm_charges_used"], 20)
+        comp = compare.find_comparison(gear, item)
+        self.assertEqual(comp.gear_key, "charm2")
+        self.assertEqual(comp.compared_keys, ["charm1", "charm2", "charm3"])
+        self.assertEqual(comp.outcome, "better")
+        self.assertIn("소모 충전 -20", comp.summary)
+        text = "\n".join(t for _s, t in present.evaluation_lines(
+            evaluate(item, "charged_slash"), comparison=comp))
+        self.assertIn("교체 대상: 부적 2 · 약한 부적", text)
+        self.assertIn("등록된 부적 3개 전부 비교", text)
+        self.assertIn("부적 2와 교체해", text)
+        self.assertNotIn("빠진 핵심 옵션", text)
+
+    def test_charm_resistance_buff_is_not_survival_crash(self):
+        # 부적 저항은 임시 버프라, 다른 종류 부적으로 바꿔도 생존 급락이 아니다.
+        gear, _, _ = compare.register_gear({}, charm("루비 부적", 4.0, 20))
+        item = parse_item(charm("새 부적", 4.0, 20,
+                                "부적 지속 시간 30% 증가\n사용 시 생명력 100 회복"))
+        comp = compare.find_comparison(gear, item)
+        self.assertNotIn("더 죽어", comp.reason)
+        self.assertGreater(comp.points, 0)
 
 
 class PresentComparisonTest(unittest.TestCase):
