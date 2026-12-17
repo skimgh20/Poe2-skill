@@ -23,18 +23,22 @@ OFFHAND_SLOTS = ("shield", "focus", "quiver")
 GEAR_KEY_LABEL = {"weapon": "무기", "offhand": "보조 장비",
                   "ring1": "반지 1", "ring2": "반지 2",
                   "charm1": "부적 1", "charm2": "부적 2", "charm3": "부적 3",
-                  "charm4": "부적 4", "charm5": "부적 5", "charm6": "부적 6"}
+                  "charm4": "부적 4", "charm5": "부적 5", "charm6": "부적 6",
+                  "flask1": "플라스크 1", "flask2": "플라스크 2"}
 
 # 한 번에 여러 개 끼는 슬롯. 반지는 2개, 부적은 1.0 기준 최대 6개까지.
+# 플라스크는 생명력 1칸·마나 1칸이 기본이라 2칸으로 둔다.
 # 새 아이템은 등록된 전부와 비교해서 더 약한 쪽과 교체하는 기준으로 본다.
+# 단, 플라스크는 생명력↔마나처럼 종류가 다르면 직접 교체 대상이 아니다.
 MULTI_SLOT_KEYS = {
     "ring": ("ring1", "ring2"),
     "charm": ("charm1", "charm2", "charm3", "charm4", "charm5", "charm6"),
+    "flask": ("flask1", "flask2"),
 }
 
 
 def slot_group(slot: str) -> str:
-    """등록·비교 단위. 반지·부적은 여러 개라 번호를 붙여 따로 둔다."""
+    """등록·비교 단위. 반지·부적·플라스크는 여러 개라 번호를 붙여 따로 둔다."""
     if slot in WEAPON_SLOTS:
         return "weapon"
     if slot in OFFHAND_SLOTS:
@@ -47,6 +51,9 @@ def gear_label(key: str, item: Optional[Item] = None) -> str:
         base = GEAR_KEY_LABEL[key]
         if item is not None and key in ("weapon", "offhand"):
             return f"{base}({item.slot_label})"
+        if item is not None and key in MULTI_SLOT_KEYS["flask"] and item.slot == "flask":
+            # 생명력/마나를 한눈에 구분하되, 같은 종류가 둘이어도 칸 번호로 가른다.
+            return f"{item.slot_label} {key[-1]}"
         return base
     return item.slot_label if item is not None else key
 
@@ -65,7 +72,9 @@ def normalize_gear(raw) -> Dict[str, str]:
 def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str, Item]:
     """아이템 원문을 현재 장비로 등록한 새 dict 와 등록 키를 돌려준다.
 
-    반지·부적은 같은 이름이면 그 칸을 덮어쓰고, 아니면 빈 칸부터 채운다.
+    반지·부적·플라스크는 같은 이름이면 그 칸을 덮어쓰고, 아니면 빈 칸부터 채운다.
+    플라스크는 같은 종류(생명력/마나)가 이미 있으면 그 칸을 갱신해서,
+    새 생명력 플라스크를 등록했는데 옛 생명력 플라스크가 비교 대상으로 남지 않게 한다.
     칸이 다 차 있으면 가장 먼저 등록한 칸을 교체한다. 교체한 칸은
     dict 맨 뒤로 보내서 다음 등록 때는 그다음으로 오래된 칸이 교체된다
     (예전 코드는 항상 ring1 만 덮어써서 ring2 가 영영 안 바뀌었다).
@@ -80,6 +89,14 @@ def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str,
                 if key in gear and parse_item(gear[key]).name == item.name:
                     target = key
                     break
+        if target is None and item.slot == "flask":
+            same_type = [key for key in keys if key in gear and
+                         parse_item(gear[key]).flask_type == item.flask_type]
+            if len(same_type) == 1:
+                target = same_type[0]
+            elif len(same_type) > 1:
+                # 특수 허리띠로 같은 종류를 둘 끼는 경우: 오래된 같은 종류부터 교체.
+                target = next(k for k in gear if k in same_type)
         if target is None:
             for key in keys:
                 if key not in gear:
@@ -101,7 +118,7 @@ def registered_items(gear: Dict[str, str]) -> List[Tuple[str, Item]]:
     order = ["weapon", "offhand", "helmet", "body", "gloves", "boots",
              "amulet", "ring1", "ring2", "belt",
              "charm1", "charm2", "charm3", "charm4", "charm5", "charm6",
-             "jewel"]
+             "flask1", "flask2", "jewel"]
     gear = normalize_gear(gear)
     keys = [k for k in order if k in gear] + [k for k in gear if k not in order]
     return [(k, parse_item(gear[k])) for k in keys]
@@ -201,6 +218,15 @@ _DAMAGE_METRICS = [
     ("charm_duration_pct", "부적 지속 시간 증가", "%", 0.15),
     ("charm_life_recovery", "사용 시 생명력 회복", "", 0.02),
     ("charm_mana_recovery", "사용 시 마나 회복", "", 0.01),
+    # 플라스크 옵션 중 기본 회복량·지속 시간·충전 최종값에 안 잡히는 것들.
+    # 회복량%·회복 속도%·충전 소모%는 기본값에 이미 반영돼 여기서 또 세지 않는다.
+    ("flask_instant_pct", "즉시 회복 비율", "%", 0.15),
+    ("flask_low_recovery_pct", "낮은 상태 회복 증폭", "%", 0.05),
+    ("flask_charges_gained_pct", "충전량 증가", "%", 0.05),
+    ("flask_charge_on_kill_pct", "처치 시 충전 획득 확률", "%", 0.10),
+    ("flask_charges_per_second", "초당 충전 획득", "", 8.0),
+    ("flask_minion_recovery_pct", "소환수 생명력 회복", "%", 0.03),
+    ("flask_recovery_penalty_pct", "회복 시 다른 자원 제거", "%", -0.05),
 ]
 
 
@@ -229,7 +255,7 @@ class Comparison:
     verdict: str = "➖ 비슷함 · 지금 거 유지"
     reason: str = ""
     same_item: bool = False
-    # 반지·부적처럼 여러 개와 비교했을 때 비교한 칸 전부 (표시용).
+    # 반지·부적·플라스크처럼 여러 개와 비교했을 때 비교한 칸 전부 (표시용).
     compared_keys: List[str] = field(default_factory=list)
     phys_dps_diff_pct: Optional[float] = None
     total_dps_diff_pct: Optional[float] = None
@@ -298,8 +324,8 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
         diffs[key] = diff
         if diff:
             deltas.append(Delta(key, label, diff, unit))
-            # 부적 저항은 발동 중 임시 버프라 상시 저항보다 가볍게 본다.
-            if new.slot == "charm" and key.endswith("_res"):
+            # 부적·플라스크 저항은 임시 버프라 상시 저항보다 가볍게 본다.
+            if new.slot in ("charm", "flask") and key.endswith("_res"):
                 weight *= 0.3
             points += diff * weight
 
@@ -326,6 +352,64 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
                 deltas.append(Delta(key, label, diff, unit))
                 points += diff * weight
 
+    # --- 플라스크 기본 수치 ---
+    # 회복량·지속 시간·충전은 옵션까지 반영된 최종값이라 이걸 중심으로 본다.
+    flask_type_mismatch = False
+    if new.slot == "flask" or current.slot == "flask":
+        new_type, cur_type = new.flask_type, current.flask_type
+        flask_type_mismatch = bool(new_type and cur_type and new_type != cur_type and
+                                   "hybrid" not in (new_type, cur_type))
+        recovery_specs = []
+        if flask_type_mismatch:
+            # 종류가 다르면 회복량 숫자를 서로 빼는 것 자체가 의미가 없다.
+            recovery_specs = []
+        elif "hybrid" in (new_type, cur_type):
+            recovery_specs = [("life", "생명력 회복량", 25.0, 10.0),
+                              ("mana", "마나 회복량", 10.0, 4.0)]
+        elif new_type == "life" or cur_type == "life":
+            recovery_specs = [("life", "생명력 회복량", 25.0, 10.0)]
+        elif new_type == "mana" or cur_type == "mana":
+            recovery_specs = [("mana", "마나 회복량", 10.0, 4.0)]
+        for kind, label, amount_scale, rate_scale in recovery_specs:
+            key = f"flask_{kind}_recovery"
+            new_amount = new.base_stats.get(key, 0) or 0
+            cur_amount = current.base_stats.get(key, 0) or 0
+            diff = new_amount - cur_amount
+            if diff:
+                deltas.append(Delta(key, label, diff))
+                points += diff / amount_scale
+            new_duration = new.base_stats.get("flask_duration", 0) or 0
+            cur_duration = current.base_stats.get("flask_duration", 0) or 0
+            new_rate = new_amount / new_duration if new_duration else 0
+            cur_rate = cur_amount / cur_duration if cur_duration else 0
+            rate_diff = new_rate - cur_rate
+            if abs(rate_diff) >= 0.5:
+                deltas.append(Delta(f"flask_{kind}_recovery_rate",
+                                    f"초당 {'생명력' if kind == 'life' else '마나'} 회복", rate_diff))
+                points += rate_diff / rate_scale
+        duration_diff = (new.base_stats.get("flask_duration", 0) or 0) - \
+                        (current.base_stats.get("flask_duration", 0) or 0)
+        if duration_diff and not flask_type_mismatch:
+            deltas.append(Delta("flask_duration", "지속 시간", duration_diff, "초"))
+            if new_type == "utility" and cur_type == "utility":
+                points += duration_diff * 2.0
+        for key, label, weight in (
+                ("flask_charges_max", "최대 충전", 0.10),
+                ("flask_charges_used", "소모 충전", -0.50)):
+            diff = (new.base_stats.get(key, 0) or 0) - \
+                   (current.base_stats.get(key, 0) or 0)
+            if diff and not flask_type_mismatch:
+                deltas.append(Delta(key, label, diff))
+                points += diff * weight
+        def _uses(item: Item) -> float:
+            used = item.base_stats.get("flask_charges_used", 0) or 0
+            maximum = item.base_stats.get("flask_charges_max", 0) or 0
+            return maximum / used if used else 0
+        uses_diff = _uses(new) - _uses(current)
+        if abs(uses_diff) >= 0.1 and not flask_type_mismatch:
+            deltas.append(Delta("flask_uses", "가득 찼을 때 사용 횟수", uses_diff, "회"))
+            points += uses_diff * 1.5
+
     comp.deltas = deltas
     comp.points = round(points, 1)
 
@@ -334,8 +418,8 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
                        ("fire_res", "cold_res", "lightning_res"))
     worst_res = min(diffs[k] for k in ("fire_res", "cold_res", "lightning_res"))
     danger = []
-    # 부적 저항은 발동 중에만 붙는 임시 버프라 상시 생존 급락으로 보지 않는다.
-    if new.slot != "charm":
+    # 부적·플라스크 저항은 임시 버프라 상시 생존 급락으로 보지 않는다.
+    if new.slot not in ("charm", "flask"):
         if diffs["life"] <= -50:
             danger.append(f"생명이 {abs(diffs['life']):.0f}나 떨어져")
         if worst_res <= -30:
@@ -346,8 +430,14 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
             danger.append("이동 속도가 크게 느려져")
 
     def _is_gain(d: Delta) -> bool:
-        # 소모 충전은 적을수록 좋다.
-        return d.diff < 0 if d.key == "charm_charges_used" else d.diff > 0
+        # 소모 충전과 회복 페널티는 적을수록 좋다. 회복 플라스크는 짧을수록
+        # 초당 회복이 빠르지만, 유틸리티는 길수록 좋다.
+        if d.key in ("charm_charges_used", "flask_charges_used",
+                     "flask_recovery_penalty_pct"):
+            return d.diff < 0
+        if d.key == "flask_duration" and new.flask_type in ("life", "mana"):
+            return d.diff < 0
+        return d.diff > 0
 
     gains = [d.text for d in deltas if _is_gain(d)][:3]
     losses = [d.text for d in deltas if not _is_gain(d)][:3]
@@ -369,18 +459,28 @@ def compare_items(current: Item, new: Item, gear_key: str = "") -> Comparison:
         if gains and losses:
             comp.reason = f"좋아지는 것({', '.join(gains)})과 나빠지는 것({', '.join(losses)})이 비슷해."
 
+    if flask_type_mismatch:
+        # 생명력 플라스크를 마나 칸에 끼는 식의 교체는 안 된다. 수치 우열보다
+        # 용도 차이가 먼저라, 등록된 전부를 확인해도 직접 교체로 판정하지 않는다.
+        comp.verdict = "➖ 비슷함 · 지금 거 유지"
+        comp.reason = (f"종류가 달라 직접 교체 대상이 아니야. 새 건 {new.slot_label}, "
+                       f"등록된 건 {current.slot_label}라 용도가 달라. "
+                       "같은 종류 플라스크가 등록돼 있으면 그쪽과 비교해.")
     if "unique" in (new.rarity, current.rarity) and not comp.same_item:
         comp.reason += " 고유 효과는 수치에 안 잡히니 그것만 따로 확인해."
     if new.slot == "charm" and current.base and new.base and \
             current.base != new.base:
         comp.reason += " 부적 종류가 달라 발동 조건이 다르니 그건 따로 봐."
+    if new.slot == "flask" and current.slot == "flask" and not flask_type_mismatch:
+        comp.reason += f" 같은 {new.slot_label}끼리 비교했어."
     return comp
 
 
 def find_comparison(gear: Dict[str, str], new: Item) -> Optional[Comparison]:
     """새 아이템과 비교할 현재 장비를 찾아 비교 결과를 돌려준다.
 
-    반지·부적은 등록된 전부와 비교해서 더 약한 쪽(교체 대상)을 고른다.
+    반지·부적·플라스크는 등록된 전부와 비교해서 더 약한 쪽(교체 대상)을 고른다.
+    플라스크는 종류가 다른 칸보다 같은 종류 칸을 먼저 고른다.
     고르는 기준은 판정 결과(교체 추천 > 비슷함 > 비추천)를 먼저 보고,
     그다음 점수 차가 큰 쪽이다. 점수만 보면 생명 급락으로 막힌 쪽이
     점수가 높아서 골라지는 경우가 있어, 그때는 다른 쪽과 바꾸는 게 맞다.
@@ -402,4 +502,10 @@ def find_comparison(gear: Dict[str, str], new: Item) -> Optional[Comparison]:
         if comp.same_item:
             return comp
     outcome_rank = {"better": 2, "similar": 1, "worse": 0}
-    return max(comps, key=lambda c: (outcome_rank.get(c.outcome, 0), c.points))
+    def _rank(comp: Comparison):
+        same_flask_type = 1
+        if new.slot == "flask":
+            same_flask_type = int(comp.current.flask_type == new.flask_type or
+                                  "hybrid" in (comp.current.flask_type, new.flask_type))
+        return (same_flask_type, outcome_rank.get(comp.outcome, 0), comp.points)
+    return max(comps, key=_rank)

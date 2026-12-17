@@ -301,7 +301,7 @@ def _caution_label(ev: Evaluation) -> Optional[str]:
 
 
 def _swap_target(comp: Optional[Comparison]) -> str:
-    """반지·부적처럼 여러 칸이면 교체할 칸 이름. 아니면 빈 문자열."""
+    """반지·부적·플라스크처럼 여러 칸이면 교체할 칸 이름. 아니면 빈 문자열."""
     if comp is not None and len(comp.compared_keys) > 1 and comp.gear_key:
         return gear_label(comp.gear_key, comp.current)
     return ""
@@ -337,7 +337,8 @@ def final_verdict(ev: Evaluation, comp: Optional[Comparison] = None,
 
     if comp.outcome == "better":
         target = _swap_target(comp)
-        swap = f"{target}와 교체해." if target else "바로 교체해."
+        particle = "과" if target.endswith(("1", "번", "칸")) else "와"
+        swap = f"{target}{particle} 교체해." if target else "바로 교체해."
         if caution:
             return FinalVerdict("임시", caution,
                                 "지금 장비보다 수치상 나아 보여도, "
@@ -350,6 +351,10 @@ def final_verdict(ev: Evaluation, comp: Optional[Comparison] = None,
                             f"일단 쓰는 게 나아. {swap}")
 
     if comp.outcome == "similar":
+        if comp.new.slot == "flask" and comp.current.slot == "flask" and \
+                comp.current.flask_type != comp.new.flask_type and \
+                "hybrid" not in (comp.current.flask_type, comp.new.flask_type):
+            return FinalVerdict("임시", "🟡 임시 · 지금 거 유지", comp.reason)
         if caution:
             return FinalVerdict("임시", caution,
                                 "지금 장비와 비슷해. 확인할 것만 확인해둬.")
@@ -394,11 +399,26 @@ def comparison_lines(comp: Optional[Comparison], slot_label: str = "") -> List[L
                     f"• 지금 등록된 {where}착용 장비와 같은 아이템이야."))
         return out
     cur_name = comp.current.name or comp.current.base or "현재 장비"
-    # 반지·부적은 어느 칸과 교체하는지가 핵심이라 맨 위에 굵게 보여준다.
+    # 반지·부적·플라스크는 어느 칸과 교체하는지가 핵심이라 맨 위에 굵게 보여준다.
     # (예전에는 맨 아래 작은 글씨라 반지 1만 비교하는 것처럼 보였다.)
     if target:
-        line = f"• 교체 대상: {target} · {cur_name}"
-        if len(comp.compared_keys) > 1:
+        flask_mismatch = comp.new.slot == "flask" and comp.current.slot == "flask" and \
+            comp.current.flask_type != comp.new.flask_type and \
+            "hybrid" not in (comp.current.flask_type, comp.new.flask_type)
+        heading = "확인한 등록 플라스크" if flask_mismatch else "교체 대상"
+        line = f"• {heading}: {target} · {cur_name}"
+        if len(comp.compared_keys) > 1 and comp.new.slot == "flask":
+            same_type = comp.current.flask_type == comp.new.flask_type or \
+                "hybrid" in (comp.current.flask_type, comp.new.flask_type)
+            if same_type:
+                line += (f" (등록된 플라스크 {len(comp.compared_keys)}개 전부 확인해서 "
+                         f"같은 종류인 {comp.new.slot_label} 쪽과 비교)")
+            else:
+                line += (f" (등록된 플라스크 {len(comp.compared_keys)}개 전부 확인했지만 "
+                         "같은 종류가 없어 직접 교체 대상은 아니야)")
+        elif flask_mismatch:
+            line += " (같은 종류가 없어 직접 교체 대상은 아니야)"
+        elif len(comp.compared_keys) > 1:
             line += (f" (등록된 {comp.new.slot_label} {len(comp.compared_keys)}개 "
                      "전부 비교해서 더 약한 쪽)")
         out.append(("skill", line))

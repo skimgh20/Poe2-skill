@@ -56,6 +56,7 @@ SLOT_LABEL = {
     "ring": "반지",
     "belt": "허리띠",
     "charm": "부적",
+    "flask": "플라스크",
     "jewel": "주얼",
     "quiver": "화살통",
     "other_weapon": "기타 무기",
@@ -79,6 +80,16 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("반지", "ring"), ("ring", "ring"),
     # 부적(Charm)은 허리띠 슬롯에 여러 개 낀다. 탈리스만(무기)과 다르다.
     ("부적", "charm"), ("charm", "charm"),
+    # PoE2 플라스크는 생명력 1칸·마나 1칸이 기본이다. 유틸리티/하이브리드는
+    # 다른 버전 텍스트가 들어와도 종류를 구분할 수 있게 함께 받는다.
+    ("생명력 플라스크", "flask"), ("마나 플라스크", "flask"),
+    ("유틸리티 플라스크", "flask"), ("하이브리드 플라스크", "flask"),
+    ("플라스크", "flask"),
+    ("life flasks", "flask"), ("mana flasks", "flask"),
+    ("utility flasks", "flask"), ("hybrid flasks", "flask"),
+    ("life flask", "flask"), ("mana flask", "flask"),
+    ("utility flask", "flask"), ("hybrid flask", "flask"),
+    ("flasks", "flask"), ("flask", "flask"),
     ("허리띠", "belt"), ("belt", "belt"),
     ("주얼", "jewel"), ("jewel", "jewel"),
     ("화살통", "quiver"), ("quiver", "quiver"),
@@ -104,6 +115,10 @@ RARITY_LABEL = {"normal": "일반", "magic": "마법", "rare": "희귀", "unique
 FLAG_WORDS = (
     "타락", "corrupted", "거래 불가", "cannot be traded", "미확인", "unidentified",
     "엘더 아이템", "elder item", "복제됨", "mirrored", "shaper item", "정수",
+    # 플라스크·부적 도움말은 옵션이 아니다. 인식 못한 옵션으로 세면 판정이 흐려진다.
+    "마시려면 우클릭", "허리띠에 장착 중일 때만 충전", "몬스터를 처치하면 충전",
+    "right click to drink", "can only hold charges while in belt",
+    "refill at wells", "refills as you kill monsters",
 )
 
 SEPARATOR_RE = re.compile(r"^-{4,}\s*$")
@@ -262,6 +277,46 @@ MOD_PATTERNS: List[Tuple[str, str, re.Pattern]] = [
     ("charm_life_recovery", _EN, re.compile(r"recovers? (\d+) life (?:when used|on use)", re.I)),
     ("charm_mana_recovery", _KR, re.compile(r"사용 시 마나\s*(\d+) 회복")),
     ("charm_mana_recovery", _EN, re.compile(r"recovers? (\d+) mana (?:when used|on use)", re.I)),
+    # --- 플라스크 전용 ---
+    # 기본 회복량·지속 시간·충전 줄은 속성까지 반영된 최종값이라, 아래 % 옵션은
+    # 주로 표시·적합도용이다. 비교 점수에서는 즉시 회복처럼 기본값에 안 잡히는
+    # 옵션만 따로 센다(compare.py).
+    ("flask_low_recovery_pct", _KR, re.compile(r"낮은 (?:생명력|마나) 상태일 때 사용 시 회복\s*(\d+(?:\.\d+)?)\s*%\s*(?:증폭|증가)")),
+    ("flask_low_recovery_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% more recovery if used while on low (?:life|mana)", re.I)),
+    ("flask_instant_pct", _KR, re.compile(r"회복량의\s*(\d+(?:\.\d+)?)\s*%를?\s*즉시 회복")),
+    ("flask_instant_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% of recovery applied instantly", re.I)),
+    ("flask_instant_pct", _KR, re.compile(r"^즉시 회복$")),
+    ("flask_instant_pct", _EN, re.compile(r"^instant recovery$", re.I)),
+    ("flask_minion_recovery_pct", _KR, re.compile(r"소환수의 생명력 회복\s*(\d+(?:\.\d+)?)\s*%")),
+    ("flask_minion_recovery_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% of life recovery also applies to minions|minions recover (\d+(?:\.\d+)?)%", re.I)),
+    ("flask_recovery_penalty_pct", _KR, re.compile(r"사용 시 (?:마나|생명력)에서 회복한 (?:생명력|마나)의\s*(\d+(?:\.\d+)?)\s*%\s*제거")),
+    ("flask_recovery_penalty_pct", _EN, re.compile(r"removes (\d+(?:\.\d+)?)% of (?:life|mana) recovered from (?:mana|life) when used", re.I)),
+    ("flask_recovery_pct", _KR, re.compile(r"(?:회복량|생명력 회복|마나 회복)\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_recovery_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased (?:amount recovered|life recovered|mana recovered)", re.I)),
+    ("flask_recovery_reduced_pct", _KR, re.compile(r"(?:회복량|회복하는 생명력|회복하는 마나|생명력 회복|마나 회복)\s*(\d+(?:\.\d+)?)\s*%\s*(?:감소|감폭)")),
+    ("flask_recovery_reduced_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% (?:reduced|less) (?:amount recovered|life recovered|mana recovered)", re.I)),
+    ("flask_recovery_rate_pct", _KR, re.compile(r"회복 속도\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_recovery_rate_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased recovery rate", re.I)),
+    ("flask_recovery_rate_reduced_pct", _KR, re.compile(r"회복 속도\s*(\d+(?:\.\d+)?)\s*%\s*감소")),
+    ("flask_recovery_rate_reduced_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% reduced recovery rate", re.I)),
+    ("flask_charge_cost_reduced_pct", _KR, re.compile(r"사용 1회당 충전 소모량\s*(\d+(?:\.\d+)?)\s*%\s*감소")),
+    ("flask_charge_cost_reduced_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% reduced charges per use", re.I)),
+    ("flask_charge_cost_increased_pct", _KR, re.compile(r"사용 1회당 충전 소모량\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_charge_cost_increased_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased charges per use", re.I)),
+    ("flask_max_charges_pct", _KR, re.compile(r"충전 최대치\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_max_charges_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased maximum charges", re.I)),
+    ("flask_max_charges_reduced_pct", _KR, re.compile(r"충전 최대치\s*(\d+(?:\.\d+)?)\s*%\s*감소")),
+    ("flask_max_charges_reduced_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% reduced maximum charges", re.I)),
+    ("flask_charges_gained_pct", _KR, re.compile(r"충전량\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_charges_gained_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased charges gained", re.I)),
+    ("flask_charge_on_kill_pct", _KR, re.compile(r"적 처치 시\s*(\d+(?:\.\d+)?)\s*%의 확률로 충전 획득")),
+    ("flask_charge_on_kill_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% chance to gain a charge when you kill an enemy", re.I)),
+    ("flask_charges_per_second", _KR, re.compile(r"1초마다 충전\s*(\d+(?:\.\d+)?)\s*획득")),
+    ("flask_charges_per_second", _EN, re.compile(r"gains (\d+(?:\.\d+)?) charges per second", re.I)),
+    ("flask_duration_pct", _KR, re.compile(r"^지속시간\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
+    ("flask_duration_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% increased duration", re.I)),
+    ("flask_duration_reduced_pct", _KR, re.compile(r"^지속시간\s*(\d+(?:\.\d+)?)\s*%\s*감소")),
+    ("flask_duration_reduced_pct", _EN, re.compile(r"(\d+(?:\.\d+)?)% reduced duration", re.I)),
     ("flask", _KR, re.compile(r"플라스크.{0,12}(회복|충전)")),
     ("flask", _EN, re.compile(r"flask.{0,20}(recovery|charges)", re.I)),
     ("companion", _KR, re.compile(r"소환수|반려수|종자")),
@@ -315,6 +370,23 @@ MOD_LABEL = {
     "charm_life_recovery": "사용 시 생명력 회복",
     "charm_mana_recovery": "사용 시 마나 회복",
     "flask": "플라스크",
+    "flask_recovery_pct": "플라스크 회복량 %",
+    "flask_recovery_reduced_pct": "플라스크 회복량 감소 %",
+    "flask_recovery_rate_pct": "플라스크 회복 속도 %",
+    "flask_recovery_rate_reduced_pct": "플라스크 회복 속도 감소 %",
+    "flask_instant_pct": "즉시 회복 비율",
+    "flask_low_recovery_pct": "낮은 상태 회복 증폭",
+    "flask_minion_recovery_pct": "소환수 생명력 회복",
+    "flask_recovery_penalty_pct": "회복 시 다른 자원 제거",
+    "flask_charges_gained_pct": "플라스크 충전량 %",
+    "flask_max_charges_pct": "플라스크 충전 최대치 %",
+    "flask_max_charges_reduced_pct": "플라스크 충전 최대치 감소 %",
+    "flask_charge_cost_reduced_pct": "충전 소모량 감소 %",
+    "flask_charge_cost_increased_pct": "충전 소모량 증가 %",
+    "flask_charge_on_kill_pct": "처치 시 충전 획득 확률",
+    "flask_charges_per_second": "초당 충전 획득",
+    "flask_duration_pct": "플라스크 지속시간 %",
+    "flask_duration_reduced_pct": "플라스크 지속시간 감소 %",
     "companion": "소환수/종자",
     "stun": "기절",
     "spell_pct": "주문 피해 %",
@@ -369,6 +441,18 @@ BASE_STAT_PATTERNS = [
     ("block", re.compile(r"^chance to block:\s*(\d+)", re.I)),
     ("range", re.compile(r"^무기 사거리:?\s*(\d+(?:\.\d+)?)")),
     ("range", re.compile(r"^weapon range:?\s*(\d+(?:\.\d+)?)", re.I)),
+    # 플라스크 기본 수치: 회복량·지속 시간 / 소모·최대 충전.
+    # 영문 충전 줄은 부적과 같은 문장이라 슬롯을 보고 키를 가른다(아래 파싱부).
+    ("flask_recovery_kr", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*동안\s*(\d+)\s*(생명력|마나)\s*회복")),
+    ("flask_recovery_kr_alt", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*동안\s*(생명력|마나)\s*(\d+)\s*회복")),
+    ("flask_recovery_en", re.compile(r"^recovers (\d+) (life|mana) over (\d+(?:\.\d+)?) seconds", re.I)),
+    ("flask_duration", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*지속")),
+    ("flask_duration", re.compile(r"^지속 시간:?\s*(\d+(?:\.\d+)?)\s*초")),
+    ("flask_duration", re.compile(r"^lasts (\d+(?:\.\d+)?) seconds", re.I)),
+    ("flask_charges_kr", re.compile(r"사용 시 충전\s*(\d+)\s*중\s*(\d+)\s*소모")),
+    ("flask_charges_en", re.compile(r"consumes (\d+) of (\d+) charges", re.I)),
+    ("flask_charges_current", re.compile(r"^현재 충전량:?\s*(\d+)")),
+    ("flask_charges_current", re.compile(r"^currently has (\d+) charges", re.I)),
     # 부적 기본 수치: 지속 시간 / 소모·최대 충전
     ("charm_duration", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*지속")),
     ("charm_duration", re.compile(r"^지속 시간:?\s*(\d+(?:\.\d+)?)\s*초")),
@@ -415,7 +499,32 @@ class Item:
 
     # --- 계산 값 ---
     @property
+    def flask_type(self) -> str:
+        """플라스크 종류: life/mana/utility/hybrid. 플라스크가 아니면 빈 문자열."""
+        if self.slot != "flask":
+            return ""
+        text = f"{self.class_line} {self.base} {self.name}".lower()
+        has_life = "생명력" in text or "life" in text or "flask_life_recovery" in self.base_stats
+        has_mana = "마나" in text or "mana" in text or "flask_mana_recovery" in self.base_stats
+        if "하이브리드" in text or "hybrid" in text or (has_life and has_mana and
+                "flask_life_recovery" in self.base_stats and
+                "flask_mana_recovery" in self.base_stats):
+            return "hybrid"
+        if "유틸리티" in text or "utility" in text:
+            return "utility"
+        if has_life:
+            return "life"
+        if has_mana:
+            return "mana"
+        # 회복 줄이 없는 플라스크는 지속 효과용으로 본다.
+        return "utility"
+
+    @property
     def slot_label(self) -> str:
+        if self.slot == "flask":
+            return {"life": "생명력 플라스크", "mana": "마나 플라스크",
+                    "utility": "유틸리티 플라스크", "hybrid": "하이브리드 플라스크"}.get(
+                        self.flask_type, "플라스크")
         return SLOT_LABEL.get(self.slot, "기타")
 
     @property
@@ -534,9 +643,12 @@ def _match_mod(line: str, lang: str) -> Optional[Mod]:
         if key.startswith("adds_"):
             lo, hi = _extract_numbers(groups)
             return Mod(key=key, value=(lo + hi) / 2.0, text=line, lang=lang)
-        if groups:
-            lo, _ = _extract_numbers(groups[:1])
+        if groups and any(g is not None for g in groups):
+            # 대체 그룹이 있는 패턴은 잡힌 첫 숫자를 쓴다.
+            lo, _ = _extract_numbers(groups)
             return Mod(key=key, value=lo, text=line, lang=lang)
+        if key == "flask_instant_pct":
+            return Mod(key=key, value=100.0, text=line, lang=lang)
         return Mod(key=key, value=0.0, text=line, lang=lang)
     return None
 
@@ -578,9 +690,9 @@ def parse_item(text: str) -> Item:
             continue
 
         # 요구사항 (한 줄 표기: "요구 사항: 레벨 16, 16 힘, 16 민첩")
-        if low.startswith(("요구사항:", "요구 사항:", "requirements:")) and \
-                line.split(":", 1)[1].strip():
-            rest = line.split(":", 1)[1]
+        if low.startswith(("요구사항:", "요구 사항:", "requirements:", "requires level")) and \
+                (":" not in line or line.split(":", 1)[1].strip()):
+            rest = line.split(":", 1)[1] if ":" in line else line
             m = re.search(r"(?:레벨|level)\s*(\d+)", rest, re.I)
             if m:
                 item.req_level = int(m.group(1))
@@ -634,12 +746,30 @@ def parse_item(text: str) -> Item:
             if key in ("phys", "ele"):
                 item.base_stats[key + "_min"] = float(mm.group(1))
                 item.base_stats[key + "_max"] = float(mm.group(2))
-            elif key == "charm_charges_kr":
-                item.base_stats["charm_charges_max"] = float(mm.group(1))
-                item.base_stats["charm_charges_used"] = float(mm.group(2))
-            elif key == "charm_charges_en":
-                item.base_stats["charm_charges_used"] = float(mm.group(1))
-                item.base_stats["charm_charges_max"] = float(mm.group(2))
+            elif key.startswith("flask_recovery_"):
+                if key == "flask_recovery_kr":
+                    duration, amount, kind = mm.group(1), mm.group(2), mm.group(3)
+                elif key == "flask_recovery_kr_alt":
+                    duration, kind, amount = mm.group(1), mm.group(2), mm.group(3)
+                else:
+                    amount, kind, duration = mm.group(1), mm.group(2), mm.group(3)
+                kind_key = "life" if kind in ("생명력", "life") else "mana"
+                item.base_stats["flask_duration"] = float(duration)
+                item.base_stats["flask_recovery_amount"] = float(amount)
+                item.base_stats[f"flask_{kind_key}_recovery"] = float(amount)
+            elif key in ("flask_duration", "charm_duration"):
+                prefix = "flask" if item.slot == "flask" else "charm"
+                item.base_stats[f"{prefix}_duration"] = float(mm.group(1))
+            elif key in ("flask_charges_kr", "flask_charges_en",
+                         "charm_charges_kr", "charm_charges_en"):
+                # 영문은 플라스크·부적 문장이 같아서 종류 줄로 가른다.
+                prefix = "flask" if item.slot == "flask" else "charm"
+                if key.endswith("_kr"):
+                    item.base_stats[f"{prefix}_charges_max"] = float(mm.group(1))
+                    item.base_stats[f"{prefix}_charges_used"] = float(mm.group(2))
+                else:
+                    item.base_stats[f"{prefix}_charges_used"] = float(mm.group(1))
+                    item.base_stats[f"{prefix}_charges_max"] = float(mm.group(2))
             else:
                 item.base_stats[key] = float(mm.group(1))
             stat_hit = True
@@ -671,6 +801,13 @@ def parse_item(text: str) -> Item:
         item.base = name_lines[-1] if len(name_lines) > 1 else name_lines[0]
         if item.slot == "unknown":
             item.slot = _slot_from_text(" ".join(name_lines))
+        # 종류 줄이 없어 이름으로 뒤늦게 플라스크/부적을 안 경우 기본 수치 키를 맞춘다.
+        if item.slot in ("flask", "charm"):
+            wrong, right = ("charm", "flask") if item.slot == "flask" else ("flask", "charm")
+            for suffix in ("duration", "charges_max", "charges_used"):
+                wrong_key, right_key = f"{wrong}_{suffix}", f"{right}_{suffix}"
+                if wrong_key in item.base_stats and right_key not in item.base_stats:
+                    item.base_stats[right_key] = item.base_stats.pop(wrong_key)
         if not item.rarity and len(name_lines) > 1:
             item.rarity = "rare"
 

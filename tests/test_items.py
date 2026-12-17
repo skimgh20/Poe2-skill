@@ -129,6 +129,84 @@ class EnglishItemParsingTest(unittest.TestCase):
         self.assertAlmostEqual(item.value("crit_chance"), 25)
 
 
+class FlaskParsingTest(unittest.TestCase):
+    def test_korean_life_flask(self):
+        item = parse_item("""아이템 종류: 생명력 플라스크
+아이템 희귀도: 마법
+튼튼한 거대 생명력 플라스크
+거대 생명력 플라스크
+--------
+5초 동안 260 생명력 회복
+사용 시 충전 75 중 10 소모
+현재 충전량: 75
+--------
+요구 사항: 레벨 16
+--------
+아이템 레벨: 30
+--------
+회복량 40% 증가
+적 처치 시 25%의 확률로 충전 획득
+마시려면 우클릭하십시오. 허리띠에 장착 중일 때만 충전이 유지됩니다.
+""")
+        self.assertEqual(item.slot, "flask")
+        self.assertEqual(item.flask_type, "life")
+        self.assertEqual(item.slot_label, "생명력 플라스크")
+        self.assertEqual(item.base_stats["flask_life_recovery"], 260)
+        self.assertEqual(item.base_stats["flask_duration"], 5)
+        self.assertEqual(item.base_stats["flask_charges_max"], 75)
+        self.assertEqual(item.base_stats["flask_charges_used"], 10)
+        self.assertAlmostEqual(item.value("flask_recovery_pct"), 40)
+        self.assertAlmostEqual(item.value("flask_charge_on_kill_pct"), 25)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_english_mana_flask_is_not_charm(self):
+        item = parse_item("""Item Class: Mana Flasks
+Rarity: Magic
+Saturated Grand Mana Flask
+Grand Mana Flask
+--------
+Recovers 110 Mana over 2.50 Seconds
+Consumes 10 of 75 Charges on use
+Currently has 75 Charges
+--------
+Requires Level 16
+--------
+Item Level: 30
+--------
+50% increased Amount Recovered
+Gains 0.25 Charges per Second
+Right click to drink. Can only hold charges while in belt.
+""")
+        self.assertEqual(item.slot, "flask")
+        self.assertEqual(item.flask_type, "mana")
+        self.assertEqual(item.slot_label, "마나 플라스크")
+        self.assertEqual(item.req_level, 16)
+        self.assertEqual(item.base_stats["flask_mana_recovery"], 110)
+        self.assertEqual(item.base_stats["flask_charges_used"], 10)
+        self.assertNotIn("charm_charges_used", item.base_stats)
+        self.assertAlmostEqual(item.value("flask_charges_per_second"), 0.25)
+        self.assertEqual(item.unknown_lines, [])
+
+    def test_utility_flask_type(self):
+        item = parse_item("""아이템 종류: 유틸리티 플라스크
+아이템 희귀도: 마법
+수은 플라스크
+수은 플라스크
+--------
+6초 지속
+사용 시 충전 60 중 30 소모
+--------
+아이템 레벨: 20
+--------
+이동 속도 40% 증가
+""")
+        self.assertEqual(item.slot, "flask")
+        self.assertEqual(item.flask_type, "utility")
+        self.assertEqual(item.slot_label, "유틸리티 플라스크")
+        self.assertEqual(item.base_stats["flask_duration"], 6)
+        self.assertAlmostEqual(item.value("move_speed"), 40)
+
+
 class DetectAndEdgeCaseTest(unittest.TestCase):
     def test_looks_like_item(self):
         self.assertTrue(looks_like_item(samples.KO_WEAPON_2H))

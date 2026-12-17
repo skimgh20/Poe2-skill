@@ -131,6 +131,22 @@ def charm(name, duration, used, extra="화염 저항 +25%"):
 """
 
 
+def flask(name, kind, amount, duration, mods=""):
+    return f"""아이템 종류: {kind} 플라스크
+아이템 희귀도: 마법
+{name}
+{name}
+--------
+{duration}초 동안 {amount} {kind} 회복
+사용 시 충전 75 중 10 소모
+--------
+요구 사항: 레벨 16
+--------
+아이템 레벨: 30
+--------
+{mods}"""
+
+
 class RegisterGearTest(unittest.TestCase):
     def test_register_and_persist_roundtrip(self):
         gear, key, item = compare.register_gear({}, samples.KO_BODY)
@@ -180,6 +196,22 @@ class RegisterGearTest(unittest.TestCase):
         # 일곱 번째는 가장 오래된 부적 1을 교체한다.
         gear, key, _ = compare.register_gear(gear, charm("새 부적", 4.0, 20))
         self.assertEqual(key, "charm1")
+
+    def test_life_and_mana_flasks_registered_separately(self):
+        gear, key1, life = compare.register_gear(
+            {}, flask("거대 생명력 플라스크", "생명력", 260, 5))
+        gear, key2, mana = compare.register_gear(
+            gear, flask("거대 마나 플라스크", "마나", 110, 2.5))
+        self.assertEqual((key1, key2), ("flask1", "flask2"))
+        self.assertEqual((life.flask_type, mana.flask_type), ("life", "mana"))
+        self.assertIn("생명력 플라스크 1", compare.gear_summary(gear))
+        self.assertIn("마나 플라스크 2", compare.gear_summary(gear))
+        # 새 생명력 플라스크를 현재 장비로 등록하면 마나 칸이 아니라 생명력 칸을 갱신한다.
+        gear, key, _ = compare.register_gear(
+            gear, flask("초대형 생명력 플라스크", "생명력", 450, 4))
+        self.assertEqual(key, "flask1")
+        self.assertEqual(parse_item(gear["flask1"]).name, "초대형 생명력 플라스크")
+        self.assertEqual(parse_item(gear["flask2"]).name, "거대 마나 플라스크")
 
     def test_weapon_group_compares_across_types(self):
         gear, _, _ = compare.register_gear({}, samples.KO_WITCH_WAND)
@@ -303,6 +335,67 @@ class CompareItemsTest(unittest.TestCase):
         comp = compare.find_comparison(gear, item)
         self.assertNotIn("더 죽어", comp.reason)
         self.assertGreater(comp.points, 0)
+
+
+    def test_flask_compares_all_but_targets_same_type(self):
+        gear, _, _ = compare.register_gear(
+            {}, flask("거대 생명력 플라스크", "생명력", 260, 5))
+        gear, _, _ = compare.register_gear(
+            gear, flask("거대 마나 플라스크", "마나", 110, 2.5))
+        item = parse_item(flask("초대형 생명력 플라스크", "생명력", 450, 4,
+                                "회복량의 30%를 즉시 회복\n"))
+        comp = compare.find_comparison(gear, item)
+        self.assertEqual(comp.gear_key, "flask1")
+        self.assertEqual(comp.compared_keys, ["flask1", "flask2"])
+        self.assertEqual(comp.outcome, "better")
+        self.assertIn("생명력 회복량 +190", comp.summary)
+        self.assertIn("초당 생명력 회복 +60", comp.summary)
+        self.assertIn("즉시 회복 비율 +30%", comp.summary)
+        text = "\n".join(t for _s, t in present.evaluation_lines(
+            evaluate(item, "charged_slash"), comparison=comp))
+        self.assertIn("교체 대상: 생명력 플라스크 1", text)
+        self.assertIn("등록된 플라스크 2개 전부 확인", text)
+        self.assertIn("같은 종류인 생명력 플라스크 쪽과 비교", text)
+        self.assertIn("생명력 플라스크 1과 교체해", text)
+        self.assertNotIn("빠진 핵심 옵션", text)
+        self.assertIn("즉시 회복 비율", text)
+
+    def test_flask_type_mismatch_is_not_replacement_target(self):
+        gear, _, _ = compare.register_gear(
+            {}, flask("거대 마나 플라스크", "마나", 110, 2.5))
+        item = parse_item(flask("초대형 생명력 플라스크", "생명력", 450, 4))
+        comp = compare.find_comparison(gear, item)
+        self.assertEqual(comp.outcome, "similar")
+        self.assertIn("종류가 달라 직접 교체 대상이 아니야", comp.reason)
+        self.assertNotIn("생명력 회복량 +450", comp.summary)
+        text = "\n".join(t for _s, t in present.evaluation_lines(
+            evaluate(item, "charged_slash"), comparison=comp))
+        self.assertIn("확인한 등록 플라스크: 마나 플라스크 1", text)
+        self.assertIn("같은 종류가 없어 직접 교체 대상은 아니야", text)
+        self.assertNotIn("교체 대상: 마나 플라스크", text)
+
+    def test_utility_flask_compares_duration_and_charges(self):
+        current = """아이템 종류: 유틸리티 플라스크
+아이템 희귀도: 마법
+수은 플라스크
+수은 플라스크
+--------
+4초 지속
+사용 시 충전 60 중 30 소모
+--------
+아이템 레벨: 20
+--------
+이동 속도 25% 증가
+"""
+        new = current.replace("4초 지속", "6초 지속").replace(
+            "이동 속도 25% 증가", "이동 속도 40% 증가")
+        gear, key, _ = compare.register_gear({}, current)
+        comp = compare.find_comparison(gear, parse_item(new))
+        self.assertEqual(key, "flask1")
+        self.assertEqual(comp.current.flask_type, "utility")
+        self.assertEqual(comp.outcome, "better")
+        self.assertIn("지속 시간 +2초", comp.summary)
+        self.assertIn("이동 속도 +15%", comp.summary)
 
 
 class PresentComparisonTest(unittest.TestCase):

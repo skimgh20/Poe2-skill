@@ -24,6 +24,21 @@ VERDICTS = [
     "🟢 확정",
 ]
 
+# 플라스크는 빌드별 선호보다 회복량·충전·즉시 회복이 핵심이라 공용 표를 쓴다.
+# 회복량%·회복 속도%·충전 소모%는 기본 회복 줄 최종값에 이미 반영되지만,
+# 기본값이 빠진 텍스트에서도 최소한 옵션 자체는 보이게 가볍게 넣는다.
+FLASK_WEIGHTS: Dict[str, Tuple[float, float]] = {
+    "flask_instant_pct": (7, 100), "flask_low_recovery_pct": (6, 100),
+    "flask_charges_per_second": (6, 0.25), "flask_charges_gained_pct": (5, 70),
+    "flask_charge_on_kill_pct": (4, 35), "flask_recovery_pct": (4, 80),
+    "flask_recovery_rate_pct": (3, 70), "flask_charge_cost_reduced_pct": (4, 32),
+    "flask_max_charges_pct": (3, 70), "flask_duration_pct": (3, 50),
+    "flask_minion_recovery_pct": (3, 80), "move_speed": (5, 40),
+    "armour_flat": (4, 1500), "fire_res": (4, 40), "cold_res": (4, 40),
+    "lightning_res": (4, 40), "chaos_res": (4, 30), "rarity": (2, 20),
+    "flask": (2, 0),
+}
+
 # (가중치, 기준 수치) — 기준 수치 대비 실제 값으로 0.2~1.6배 보정
 WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "weapon_2h": {
@@ -141,6 +156,7 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "rarity": (4, 20), "flask": (3, 0), "freeze": (4, 0),
         "bleed": (4, 0), "stun": (4, 0),
     },
+    "flask": FLASK_WEIGHTS,
     "unknown": {
         "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
         "lightning_res": (4, 30), "move_speed": (6, 25), "attack_speed": (5, 12),
@@ -256,6 +272,7 @@ CASTER_WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "rarity": (4, 20), "flask": (3, 0), "freeze": (4, 0),
         "bleed": (4, 0), "stun": (4, 0),
     },
+    "flask": FLASK_WEIGHTS,
     "unknown": {
         "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
         "lightning_res": (4, 30), "es_flat": (5, 80), "es_pct": (5, 80),
@@ -418,8 +435,8 @@ def _build_bias(build_id: str, build) -> Dict[str, float]:
 
 def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
-    if slot == "charm":
-        # 부적은 생명력·저항 상시 옵션이 붙는 슬롯이 아니라 누락으로 세지 않는다.
+    if slot in ("charm", "flask"):
+        # 부적·플라스크는 생명력·저항 상시 옵션이 붙는 슬롯이 아니라 누락으로 세지 않는다.
         return []
     build = data.get_build(build_id)
     if build.get("key_damage"):
@@ -565,7 +582,12 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
     # 아이템도 적합도가 부풀어 오른다. 상한은 선호 배수만 반영한다.
     adjusted = sorted((w * max(1.0, bias.get(k, 1.0)) for k, (w, _t) in table.items()),
                       reverse=True)
-    slots = {"rare": 6, "magic": 4, "unique": 6}.get(item.rarity, 4)
+    if item.slot == "flask":
+        # 플라스크는 일반/마법/고유만 있고 옵션 수도 적다. 기본 회복량이 핵심이라
+        # 일반 장비처럼 4~6줄을 상한으로 잡으면 좋은 플라스크도 낮게 나온다.
+        slots = {"normal": 1, "magic": 2, "unique": 4}.get(item.rarity, 2)
+    else:
+        slots = {"rare": 6, "magic": 4, "unique": 6}.get(item.rarity, 4)
     ev.max_score = sum(adjusted[:slots]) or 1.0
     ev.score = mod_score
     ev.matched = sorted(contributions, key=lambda c: -c[1])
@@ -592,6 +614,33 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
             base_score = min(8.0, duration * 2.0)
             ev.max_score += 8.0
             ev.notes.append(f"부적 지속 시간 {duration:.1f}초 (발동 조건은 종류마다 달라)")
+    elif item.slot == "flask":
+        duration = item.base_stats.get("flask_duration", 0)
+        used = item.base_stats.get("flask_charges_used", 0)
+        maximum = item.base_stats.get("flask_charges_max", 0)
+        if item.flask_type == "utility":
+            base_score = min(12.0, 3.0 + duration * 1.5) if duration else 0
+            ev.max_score += 12.0
+            ev.notes.append(
+                f"유틸리티 플라스크: {duration:.1f}초 지속 · 충전 {used:.0f}/{maximum:.0f} "
+                "(회복이 아니라 지속 효과용이라 같은 종류끼리만 비교해)")
+        else:
+            # 생명력 최대 베이스 920, 마나 최대 베이스 310을 같은 만점으로 맞춘다.
+            # 캠페인 중반 베이스까지 무조건 버림으로 뜨지 않게 기본점을 조금 둔다.
+            life_amount = item.base_stats.get("flask_life_recovery", 0)
+            mana_amount = item.base_stats.get("flask_mana_recovery", 0)
+            base_score = min(18.0, 5.0 + life_amount / 70.0 + mana_amount / 24.0) \
+                if life_amount or mana_amount else 0
+            ev.max_score += 18.0
+            amount = life_amount or mana_amount or item.base_stats.get("flask_recovery_amount", 0)
+            rate = amount / duration if duration else 0
+            ev.notes.append(
+                f"{item.slot_label}: {amount:.0f} 회복 / {duration:.1f}초 "
+                f"(초당 {rate:.0f}) · 충전 {used:.0f}/{maximum:.0f}")
+        penalty = item.value("flask_recovery_penalty_pct")
+        if penalty:
+            ev.score -= min(4.0, penalty * 0.1)
+            ev.notes.append("회복할 때 다른 자원을 제거하는 페널티가 있어 점수를 깎았어.")
     ev.score += base_score
 
     ev.ratio = min(1.0, ev.score / ev.max_score) if ev.max_score else 0.0
