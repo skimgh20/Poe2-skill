@@ -284,6 +284,39 @@ class Text(_Widget):
             self._state = kw["state"]
 
 
+class Entry(_Widget):
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self._value = ""
+        var = kw.get("textvariable")
+        if var is not None:
+            self._value = var.get() or ""
+
+    def get(self):
+        var = self.options.get("textvariable")
+        if var is not None:
+            return var.get() or ""
+        return self._value
+
+    def insert(self, index, text):
+        if index in (0, "0"):
+            self._value = str(text) + self._value
+        else:
+            self._value = self._value + str(text)
+        var = self.options.get("textvariable")
+        if var is not None:
+            var.set(self._value)
+
+    def delete(self, first, last=None):
+        self._value = ""
+        var = self.options.get("textvariable")
+        if var is not None:
+            var.set("")
+
+    def focus_set(self):
+        pass
+
+
 class Canvas(_Widget):
     def create_line(self, *a, **k): return 1
     def create_oval(self, *a, **k): return 1
@@ -318,7 +351,7 @@ def build_module():
     """가짜 tkinter 모듈을 만들어 돌려준다."""
     mod = types.ModuleType("tkinter")
     for obj in (Tk, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
-                Scale, Scrollbar, Text, Canvas, Listbox, StringVar, IntVar, BooleanVar, TclError):
+                Scale, Scrollbar, Text, Canvas, Listbox, Entry, StringVar, IntVar, BooleanVar, TclError):
         setattr(mod, obj.__name__, obj)
     font_mod = types.ModuleType("tkinter.font")
     font_mod.families = font.families

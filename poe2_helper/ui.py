@@ -4,8 +4,10 @@
 구성
 ----
 * 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / 항상 위 / 미니 모드 / 투명도
-* 메뉴 탭: 📖 빌드 / 🎯 아이템 / ▦ 둘 다 — 눌러서 보는 화면을 바꾼다.
-  빌드나 아이템 하나만 보면 창이 확 작아진다.
+* 메뉴 탭: 📖 빌드 / 🎯 아이템 / 🌳 패시브 / ✅ 캠페인 / 💬 대화 / ▦ 둘 다
+  — 눌러서 보는 화면을 바꾼다. 빌드나 아이템 하나만 보면 창이 확 작아진다.
+* 대화 화면: ntfy.sh 공개 토픽으로 헬퍼 사용자끼리 채팅한다(chat.py).
+  기본은 꺼짐이라 연결 버튼을 눌러야 네트워크를 쓴다.
 * 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
   빌드를 정한 뒤에는 선택 영역을 접어(▲ 선택 접기) 가이드만 크게 볼 수 있고,
   접힌 상태에서는 선택한 직업·빌드·액트 구간이 한 줄 요약으로 남는다.
@@ -36,7 +38,7 @@ from tkinter import font as tkfont
 from typing import List, Optional, Tuple
 
 from . import __version__
-from . import campaign, compare, data, decor, trade, tree as tree_mod
+from . import campaign, chat, compare, data, decor, trade, tree as tree_mod
 from . import evaluate as evaluator
 from . import hotkey as hotkeys
 from . import items, present, samples, updater
@@ -63,7 +65,7 @@ EVAL_ON_TEXT = "🔍 감별 ON (F9)"
 EVAL_OFF_TEXT = "🔍 감별 OFF (F9)"
 # 메뉴 탭 — 빌드만 / 아이템만 / 둘 다
 VIEW_TABS = (("build", "📖 빌드"), ("item", "🎯 아이템"), ("tree", "🌳 패시브"),
-             ("campaign", "✅ 캠페인"), ("both", "▦ 둘 다"))
+             ("campaign", "✅ 캠페인"), ("chat", "💬 대화"), ("both", "▦ 둘 다"))
 VIEW_MODES = tuple(key for key, _label in VIEW_TABS)
 
 
@@ -170,6 +172,13 @@ class DuelistHelperApp:
         self.c = decor.theme_colors(self.theme_id)
         self.kkamang_on = bool(self.settings.get("kkamang_on", True))
         self._text_widgets: List[Tuple[tk.Text, int]] = []
+        # 채팅 — 기본 꺼짐. 연결 버튼을 눌러야만 네트워크를 쓴다.
+        self.chat_client: Optional[chat.ChatClient] = None
+        self.chat_nickname = chat.sanitize_nickname(
+            self.settings.get("chat_nickname"))
+        self._chat_messages: list = []
+        self._chat_seen_ids: set = set()
+        self._chat_poll_job: Optional[str] = None
         self._update_release: Optional[updater.ReleaseInfo] = None
         self._update_busy = False
         self._update_progress_pct = -1
@@ -188,6 +197,7 @@ class DuelistHelperApp:
         self._refresh_tree_list()
         self._render_item_hint()
         self._poll_clipboard()
+        self._poll_chat()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         # 업데이트 찌꺼기(.old.exe 등)와 옛 이름 복사본 정리.
         # 업데이트 직후엔 옛 프로세스가 아직 살아 있어 .old.exe 가 잠겨
@@ -238,6 +248,7 @@ class DuelistHelperApp:
         self._make_content(self.full)
         self._make_tree_panel(self.full)
         self._make_campaign_panel(self.full)
+        self._make_chat_panel(self.full)
         self._make_item_panel(self.full)
         self._make_status(self.full)
 
@@ -290,7 +301,7 @@ class DuelistHelperApp:
         for i, (key, label) in enumerate(VIEW_TABS):
             tabs.columnconfigure(i, weight=1)
             btn = self._button(tabs, label, lambda k=key: self.set_view(k),
-                               font_size=10, pad=5)
+                               font_size=9, pad=5)
             btn.grid(row=0, column=i, sticky="ew", padx=2)
             self.view_buttons[key] = btn
 
@@ -597,6 +608,9 @@ class DuelistHelperApp:
         widget.tag_configure("gap", font=(f, 3))
         widget.tag_configure("footer", foreground=self.c["footer"], font=(f, size - 2), spacing1=4)
         widget.tag_configure("warn", foreground=self.c["warn"], font=(f, size), lmargin1=10, lmargin2=20)
+        widget.tag_configure("chat_mine", foreground=self.c["accent"], font=(f, size, "bold"), lmargin1=2, lmargin2=2)
+        widget.tag_configure("chat_other", foreground=self.c["text"], font=(f, size), lmargin1=2, lmargin2=2)
+        widget.tag_configure("chat_sys", foreground=self.c["dim"], font=(f, size - 1), lmargin1=2, lmargin2=2)
         widget.tag_configure("verdict_good", foreground=self.c["good"], font=(f, size + 3, "bold"), spacing1=3)
         widget.tag_configure("verdict_ok", foreground=self.c["ok"], font=(f, size + 3, "bold"), spacing1=3)
         widget.tag_configure("verdict_mid", foreground=self.c["mid"], font=(f, size + 3, "bold"), spacing1=3)
@@ -1401,6 +1415,219 @@ class DuelistHelperApp:
         self.campaign_title.configure(
             text=f"✅ 캠페인 영구 보상 {len(done)}/{total} 챙김 — 놓쳐도 웨이포인트로 돌아가면 돼")
 
+    # ------------------------------------------------------------------ 대화 (ntfy.sh 채팅)
+    def _make_chat_panel(self, parent) -> None:
+        """💬 대화 패널 — 닉네임·연결 토글·메시지 목록·입력칸.
+
+        기본은 꺼짐이다. 연결 버튼을 눌러야 ntfy.sh 토픽을 구독한다.
+        네트워크 작업은 chat.ChatClient 백그라운드 스레드가 하고,
+        이 화면은 큐(_poll_chat)만 비우므로 창이 멈추지 않는다.
+        """
+        wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
+                        highlightbackground=self.c["border"])
+        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.rowconfigure(1, weight=1)
+        wrap.columnconfigure(0, weight=1)
+        self.chat_panel = wrap
+
+        head = tk.Frame(wrap, bg=self.c["panel"])
+        head.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 3))
+        head.columnconfigure(2, weight=1)
+        tk.Label(head, text="💬 대화", bg=self.c["panel"], fg=self.c["accent"],
+                 font=(self.family, 10, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(head, text="닉네임", bg=self.c["panel"], fg=self.c["dim"],
+                 font=(self.family, 9)).grid(row=0, column=1, sticky="w",
+                                              padx=(8, 3))
+        self.chat_nick_var = tk.StringVar(value=self.chat_nickname)
+        self.chat_nick_entry = tk.Entry(
+            head, textvariable=self.chat_nick_var, width=12,
+            bg=self.c["alt"], fg=self.c["text"],
+            insertbackground=self.c["accent"], relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=self.c["border"],
+            highlightcolor=self.c["accent"], font=(self.family, 9))
+        self.chat_nick_entry.grid(row=0, column=2, sticky="ew", padx=2)
+        self.chat_nick_entry.bind("<FocusOut>",
+                                  lambda e: self._save_chat_nickname())
+        self.chat_nick_entry.bind("<Return>",
+                                  lambda e: self._save_chat_nickname())
+        self.chat_connect_btn = self._button(
+            head, "🔌 연결", self.toggle_chat, font_size=9)
+        self.chat_connect_btn.grid(row=0, column=3, padx=(4, 2))
+
+        self.chat_status_var = tk.StringVar(
+            value="꺼져 있어 · 연결을 누르면 헬퍼 사용자끼리 대화할 수 있어")
+        tk.Label(wrap, textvariable=self.chat_status_var, bg=self.c["panel"],
+                 fg=self.c["dim"], font=(self.family, 8), anchor="w",
+                 justify="left", wraplength=420).grid(
+                     row=2, column=0, sticky="ew", padx=10, pady=(1, 1))
+
+        box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
+                       highlightbackground=self.c["border"])
+        box.grid(row=1, column=0, sticky="nsew", padx=8, pady=2)
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        frame, text = self._make_text(box, height=13, font_size=9)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.chat_text = text
+        text.configure(state="disabled")
+
+        bottom = tk.Frame(wrap, bg=self.c["panel"])
+        bottom.grid(row=3, column=0, sticky="ew", padx=8, pady=(3, 8))
+        bottom.columnconfigure(0, weight=1)
+        self.chat_input_var = tk.StringVar(value="")
+        self.chat_input = tk.Entry(
+            bottom, textvariable=self.chat_input_var,
+            bg=self.c["alt"], fg=self.c["text"],
+            insertbackground=self.c["accent"], relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=self.c["border"],
+            highlightcolor=self.c["accent"], font=(self.family, 10))
+        self.chat_input.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.chat_input.bind("<Return>", lambda e: self.on_chat_send())
+        self.chat_send_btn = self._button(
+            bottom, "보내기", self.on_chat_send, font_size=9)
+        self.chat_send_btn.grid(row=0, column=1)
+        self._paint_chat_button()
+
+    def _paint_chat_button(self) -> None:
+        btn = getattr(self, "chat_connect_btn", None)
+        if btn is None:
+            return
+        connected = self.chat_client is not None and self.chat_client.running
+        try:
+            if connected:
+                btn.configure(text="🔌 끊기", bg=self.c["accent"],
+                              fg=self.c["bg"],
+                              highlightbackground=self.c["accent_light"],
+                              activebackground=self.c["accent_light"],
+                              activeforeground=self.c["bg"])
+            else:
+                btn.configure(text="🔌 연결", bg=self.c["alt"],
+                              fg=self.c["text"],
+                              highlightbackground=self.c["alt"],
+                              activebackground=self.c["accent"],
+                              activeforeground=self.c["bg"])
+        except Exception:
+            pass
+
+    def _save_chat_nickname(self) -> str:
+        raw = ""
+        var = getattr(self, "chat_nick_var", None)
+        if var is not None:
+            try:
+                raw = var.get()
+            except Exception:
+                raw = ""
+        self.chat_nickname = chat.sanitize_nickname(raw)
+        if var is not None:
+            try:
+                var.set(self.chat_nickname)
+            except Exception:
+                pass
+        self.settings["chat_nickname"] = self.chat_nickname
+        _save_settings(self.settings)
+        return self.chat_nickname
+
+    def toggle_chat(self) -> None:
+        if self.chat_client is not None and self.chat_client.running:
+            self.chat_client.stop()
+            self.chat_client = None
+            self._set_chat_status("연결 끊었어")
+            self._paint_chat_button()
+            return
+        self._save_chat_nickname()
+        client = chat.ChatClient()
+        self.chat_client = client
+        client.start()
+        self._set_chat_status("연결하는 중…")
+        self._paint_chat_button()
+
+    def _set_chat_status(self, text: str) -> None:
+        var = getattr(self, "chat_status_var", None)
+        if var is not None:
+            try:
+                var.set(text)
+            except Exception:
+                pass
+
+    def on_chat_send(self) -> None:
+        raw = ""
+        try:
+            raw = self.chat_input_var.get()
+        except Exception:
+            pass
+        text = chat.sanitize_text(raw)
+        if not text:
+            self._set_chat_status("빈 메시지는 못 보내")
+            return
+        if len(str(raw).strip()) > chat.MAX_MESSAGE_LEN:
+            self._set_chat_status(
+                f"{chat.MAX_MESSAGE_LEN}자까지만 보낼 수 있어 · 줄여서 보내줘")
+            return
+        if self.chat_client is None or not self.chat_client.running:
+            self._set_chat_status("먼저 연결 버튼을 눌러줘")
+            return
+        nickname = self._save_chat_nickname()
+        try:
+            msg = self.chat_client.send_async(nickname, text)
+        except ValueError:
+            self._set_chat_status("빈 메시지는 못 보내")
+            return
+        # 내 메시지는 바로 띄우고, 구독으로 되돌아온 같은 id 는 버린다.
+        if msg.msg_id:
+            self._chat_seen_ids.add(msg.msg_id)
+        self._append_chat_message(msg)
+        try:
+            self.chat_input_var.set("")
+        except Exception:
+            pass
+        try:
+            self.chat_input.focus_set()
+        except Exception:
+            pass
+
+    def _append_chat_message(self, msg) -> None:
+        if msg.msg_id and not msg.mine:
+            if msg.msg_id in self._chat_seen_ids:
+                return
+            self._chat_seen_ids.add(msg.msg_id)
+        self._chat_messages.append(msg)
+        self._chat_messages = chat.trim_messages(self._chat_messages)
+        self._render_chat_messages()
+
+    def _render_chat_messages(self) -> None:
+        widget = getattr(self, "chat_text", None)
+        if widget is None:
+            return
+        try:
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            for msg in self._chat_messages:
+                tag = "chat_mine" if msg.mine else "chat_other"
+                widget.insert("end", msg.format() + "\n", tag)
+            widget.configure(state="disabled")
+            widget.see("end")
+        except Exception:
+            pass
+
+    def _poll_chat(self) -> None:
+        """채팅 큐를 비워 화면에 반영한다. 연결 안 했으면 할 일이 없다."""
+        if self._closing:
+            return
+        client = self.chat_client
+        if client is not None:
+            for kind, payload in client.drain():
+                if kind == "message":
+                    self._append_chat_message(payload)
+                elif kind == "status":
+                    self._set_chat_status(str(payload))
+                    self._paint_chat_button()
+                elif kind == "error":
+                    self._set_chat_status(str(payload))
+        try:
+            self._chat_poll_job = self.root.after(300, self._poll_chat)
+        except Exception:
+            self._chat_poll_job = None
+
     def _make_status(self, parent) -> None:
         self.status_var = tk.StringVar(value="자동 감지 대기 중 · 0.5초 간격")
         # 업데이트 실패 원인처럼 긴 메시지도 잘리지 않게 줄바꿈한다.
@@ -1453,6 +1680,7 @@ class DuelistHelperApp:
         self._apply_view_state(resize=True, was_item_only=was_item_only)
         labels = {"build": "📖 빌드 화면", "item": "🎯 아이템 화면 · Ctrl+C 감정",
                   "tree": "🌳 패시브 길잡이", "campaign": "✅ 캠페인 영구 보상",
+                  "chat": "💬 대화 · 연결 버튼을 눌러야 시작해",
                   "both": "▦ 빌드+아이템 화면"}
         self._set_status(labels[mode])
 
@@ -1489,7 +1717,8 @@ class DuelistHelperApp:
                 except Exception:
                     pass
         self._paint_selector_bar()
-        for name, mode in (("tree_panel", "tree"), ("campaign_panel", "campaign")):
+        for name, mode in (("tree_panel", "tree"), ("campaign_panel", "campaign"),
+                           ("chat_panel", "chat")):
             panel = getattr(self, name, None)
             if panel is not None:
                 try:
@@ -1512,7 +1741,7 @@ class DuelistHelperApp:
             except Exception:
                 pass
         try:
-            self.full.rowconfigure(6, weight=2 if show_guide or self.view_mode in ("tree", "campaign") else 0)
+            self.full.rowconfigure(6, weight=2 if show_guide or self.view_mode in ("tree", "campaign", "chat") else 0)
             self.full.rowconfigure(7, weight=3 if show_item else 0)
         except Exception:
             pass
@@ -2087,7 +2316,10 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 종료
     def on_close(self) -> None:
         self._closing = True
-        for job in (self._poll_job, self._hotkey_job):
+        if self.chat_client is not None:
+            self.chat_client.stop()
+            self.chat_client = None
+        for job in (self._poll_job, self._hotkey_job, self._chat_poll_job):
             try:
                 if job is not None:
                     self.root.after_cancel(job)
@@ -2095,6 +2327,7 @@ class DuelistHelperApp:
                 pass
         self._poll_job = None
         self._hotkey_job = None
+        self._chat_poll_job = None
         try:
             if self.hotkey is not None:
                 self.hotkey.close()          # UnregisterHotKey
@@ -2117,6 +2350,7 @@ class DuelistHelperApp:
             "theme": self.theme_id,
             "kkamang_on": bool(self.kkamang_on),
             "selector_collapsed": bool(self.selector_collapsed),
+            "chat_nickname": self.chat_nickname,
         })
         _save_settings(self.settings)
         self.root.destroy()
