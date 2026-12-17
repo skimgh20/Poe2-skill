@@ -43,31 +43,39 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "spirit": (3, 30), "rarity": (2, 20), "str": (2, 20), "dex": (2, 20),
     },
     "helmet": {
+        "minion_skills": (8, 2), "companion": (5, 0), 
         "life": (12, 90), "all_res": (8, 15), "fire_res": (5, 35), "cold_res": (5, 35),
         "lightning_res": (5, 35), "chaos_res": (3, 20), "armour_pct": (4, 60),
-        "evasion_pct": (4, 60), "es_pct": (3, 60), "str": (3, 20), "dex": (3, 20),
+        "evasion_pct": (4, 60), "es_pct": (3, 60), "armour_flat": (3, 80),
+        "evasion_flat": (3, 80), "str": (3, 20), "dex": (3, 20),
         "accuracy": (3, 200), "rarity": (3, 20), "spirit": (3, 30), "crit_chance": (3, 20),
     },
     "body": {
+        "companion": (5, 0), "minion_life": (4, 40), 
         "life": (14, 100), "all_res": (8, 15), "fire_res": (5, 40), "cold_res": (5, 40),
         "lightning_res": (5, 40), "chaos_res": (3, 20), "armour_pct": (6, 80),
-        "evasion_pct": (6, 80), "es_pct": (5, 80), "str": (3, 20), "spirit": (4, 30),
+        "evasion_pct": (6, 80), "es_pct": (5, 80), "armour_flat": (5, 150),
+        "evasion_flat": (5, 150), "str": (3, 20), "spirit": (4, 30),
         "flask": (2, 0),
     },
     "gloves": {
+        "adds_chaos": (5, 15), "chaos_pct": (4, 25), "dot_pct": (4, 15), 
         "attack_speed": (10, 12), "adds_phys": (8, 15), "life": (8, 70),
         "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30), "lightning_res": (4, 30),
         "accuracy": (4, 200), "crit_chance": (4, 20), "str": (3, 20), "dex": (3, 20),
-        "armour_pct": (3, 50), "evasion_pct": (3, 50), "rarity": (3, 20),
+        "armour_pct": (3, 50), "evasion_pct": (3, 50), "armour_flat": (3, 60),
+        "evasion_flat": (3, 60), "rarity": (3, 20),
         "adds_cold": (5, 18), "adds_lightning": (4, 18),
     },
     "boots": {
         "move_speed": (18, 25), "life": (10, 80), "all_res": (6, 12),
         "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
-        "armour_pct": (3, 50), "evasion_pct": (3, 50), "str": (3, 20), "dex": (3, 20),
+        "armour_pct": (3, 50), "evasion_pct": (3, 50), "armour_flat": (3, 60),
+        "evasion_flat": (3, 60), "str": (3, 20), "dex": (3, 20),
         "flask": (2, 0),
     },
     "ring": {
+        "adds_chaos": (6, 15), "chaos_pct": (5, 25), "dot_pct": (4, 15), "companion": (4, 0), 
         "life": (10, 70), "adds_phys": (9, 12), "all_res": (7, 12),
         "fire_res": (5, 30), "cold_res": (5, 30), "lightning_res": (5, 30),
         "chaos_res": (3, 15), "str": (4, 20), "dex": (4, 20), "int": (3, 20),
@@ -76,6 +84,7 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
         "adds_cold": (5, 15), "adds_lightning": (4, 15),
     },
     "amulet": {
+        "adds_chaos": (5, 15), "chaos_pct": (5, 25), "dot_pct": (4, 15), "minion_skills": (8, 2), 
         "life": (9, 70), "melee_skills": (12, 2), "str": (6, 20), "dex": (6, 20),
         "int": (5, 20), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
         "lightning_res": (4, 30), "crit_chance": (4, 20), "crit_damage": (4, 30),
@@ -85,24 +94,43 @@ WEIGHTS: Dict[str, Dict[str, Tuple[float, float]]] = {
     "belt": {
         "life": (12, 90), "all_res": (6, 12), "fire_res": (5, 35), "cold_res": (5, 35),
         "lightning_res": (5, 35), "chaos_res": (3, 20), "flask": (8, 0),
-        "str": (4, 20), "armour_pct": (3, 50), "spirit": (3, 30),
+        "str": (4, 20), "armour_pct": (3, 50), "armour_flat": (3, 80), "spirit": (3, 30),
     },
     "shield": {
         "block": (12, 20), "life": (8, 80), "all_res": (6, 12),
         "fire_res": (4, 35), "cold_res": (4, 35), "lightning_res": (4, 35),
         "armour_pct": (5, 60), "evasion_pct": (5, 60), "es_pct": (4, 60),
+        "armour_flat": (10, 200), "evasion_flat": (5, 120),
         "spirit": (4, 30), "str": (3, 20), "life_regen": (3, 0),
     },
     "jewel": {
+        "chaos_pct": (5, 20), "dot_pct": (5, 12), "companion": (5, 0), "minion_damage": (5, 15), 
         "life": (8, 50), "crit_chance": (5, 15), "crit_damage": (5, 20),
         "phys_pct": (6, 30), "cold_pct": (5, 25), "ele_pct": (5, 25),
         "attack_speed": (6, 8), "all_res": (5, 10), "str": (4, 15), "dex": (4, 15),
     },
+    # 활·석궁·창·단검·철퇴·육척봉·탈리스만 등 검 이외 무기 공용.
+    # 빌드별 선호는 BUILD_BIAS/빌드 데이터의 bias 배수로 가른다.
     "other_weapon": {
-        "phys_pct": (10, 120), "adds_phys": (9, 18), "attack_speed": (8, 12),
-        "melee_skills": (10, 2), "crit_chance": (5, 25), "ele_pct": (6, 40),
-        "adds_cold": (5, 25), "adds_fire": (5, 25), "adds_lightning": (5, 25),
-        "life": (5, 70), "str": (3, 20), "dex": (3, 20),
+        "phys_pct": (11, 120), "adds_phys": (10, 18), "attack_speed": (9, 12),
+        "melee_skills": (10, 2), "crit_chance": (6, 25), "crit_damage": (5, 30),
+        "ele_pct": (7, 40), "cold_pct": (6, 30), "fire_pct": (6, 30),
+        "lightning_pct": (6, 30), "chaos_pct": (6, 30), "dot_pct": (5, 15),
+        "adds_cold": (7, 25), "adds_fire": (7, 25), "adds_lightning": (7, 25),
+        "adds_chaos": (7, 25), "accuracy": (5, 250), "bleed": (6, 0),
+        "freeze": (6, 0), "stun": (5, 0), "leech_mana": (4, 3),
+        "leech_life": (4, 0), "spirit": (4, 30), "minion_skills": (8, 2),
+        "minion_damage": (6, 25), "companion": (6, 0),
+        "life": (5, 70), "str": (3, 20), "dex": (3, 20), "int": (3, 20),
+    },
+    "quiver": {
+        "adds_phys": (9, 15), "adds_cold": (8, 20), "adds_fire": (8, 20),
+        "adds_lightning": (8, 20), "adds_chaos": (8, 20),
+        "attack_speed": (8, 10), "crit_chance": (6, 25), "crit_damage": (5, 30),
+        "accuracy": (5, 250), "life": (7, 70), "dex": (4, 20),
+        "ele_pct": (5, 25), "chaos_pct": (5, 25), "dot_pct": (4, 15),
+        "all_res": (4, 12), "fire_res": (3, 30), "cold_res": (3, 30),
+        "lightning_res": (3, 30), "spirit": (3, 30),
     },
     "unknown": {
         "life": (8, 70), "all_res": (6, 12), "fire_res": (4, 30), "cold_res": (4, 30),
@@ -358,8 +386,46 @@ def _caster_key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     return base
 
 
+def _weight_kind(build) -> str:
+    """가중치 표 종류. 새 빌드는 데이터의 weight_kind 로 정한다."""
+    kind = build.get("weight_kind")
+    if kind:
+        return kind
+    return "caster" if build.get("class") in ("witch", "sorceress") else "attack"
+
+
+def _build_bias(build_id: str, build) -> Dict[str, float]:
+    bias = dict(BUILD_BIAS.get(build_id, {}))
+    bias.update(build.get("bias", {}))
+    return bias
+
+
 def _key_mods(build_id: str, slot: str) -> List[Tuple[str, List[str]]]:
     """빌드/슬롯별 '핵심 옵션' 목록. 하나도 없으면 누락으로 센다."""
+    build = data.get_build(build_id)
+    if build.get("key_damage"):
+        # 새 직업 빌드: 데이터에 적힌 핵심 피해/스킬 레벨 옵션으로 본다.
+        label, keys = build["key_damage"]
+        base: List[Tuple[str, List[str]]] = []
+        if slot in ("weapon_1h", "weapon_2h", "other_weapon", "wand",
+                    "sceptre", "staff", "focus", "quiver"):
+            base.append((label, list(keys)))
+            if slot != "quiver":
+                base.append(("공격/시전 속도", ["attack_speed", "cast_speed"]))
+            return base
+        if slot == "boots":
+            base.append(("이동 속도", ["move_speed"]))
+        base.append(("최대 생명력", ["life"]))
+        base.append(("저항", RES_KEYS))
+        if slot == "shield" and build.get("key_block"):
+            base.append(("막기 확률", ["block"]))
+        if slot in ("helmet", "amulet") and build.get("key_minion"):
+            base.append(("소환수/동반자 옵션", ["minion_skills", "companion",
+                                               "minion_damage"]))
+        if slot == "amulet" and build.get("key_skill_level"):
+            lvl_label, lvl_keys = build["key_skill_level"]
+            base.append((lvl_label, list(lvl_keys)))
+        return base
     if data.build_class(build_id) in ("witch", "sorceress"):
         return _caster_key_mods(build_id, slot)
     base: List[Tuple[str, List[str]]] = []
@@ -454,9 +520,9 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
     class_id = data.build_class(build_id)
     ev = Evaluation(item=item, build_id=build_id, build_name=build["name"], class_id=class_id)
 
-    weights = CASTER_WEIGHTS if class_id in ("witch", "sorceress") else WEIGHTS
+    weights = CASTER_WEIGHTS if _weight_kind(build) == "caster" else WEIGHTS
     table = weights.get(item.slot, weights["unknown"])
-    bias = BUILD_BIAS.get(build_id, {})
+    bias = _build_bias(build_id, build)
 
     contributions: List[Tuple[str, float]] = []
     # 고정 속성과 일반 속성처럼 같은 키가 여러 줄이면 수치를 합산한다.
@@ -528,7 +594,12 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
 
     # 무기인데 피해 옵션이 하나도 없으면 상점
     if item.is_weapon:
-        if class_id in ("witch", "sorceress"):
+        if build.get("key_damage"):
+            label, keys = build["key_damage"]
+            if not any(item.has(k) for k in keys):
+                rank = min(rank, 1)
+                ev.notes.append(f"무기에 {label} 옵션이 없습니다 — 이 빌드에서는 딜 상승이 거의 없습니다.")
+        elif class_id in ("witch", "sorceress"):
             minion_build = build_id in ("minion_infernalist", "djinn_varashta")
             need = MINION_DAMAGE_KEYS if minion_build else SPELL_DAMAGE_KEYS
             label = "소환수" if minion_build else "주문"
@@ -546,6 +617,15 @@ def evaluate(item: Item, build_id: str) -> Evaluation:
 
 def _build_notes(item: Item, build_id: str, ev: Evaluation) -> List[str]:
     notes: List[str] = []
+    build = data.get_build(build_id)
+    if build.get("key_damage"):
+        if item.is_weapon and build.get("gear_note"):
+            notes.append(build["gear_note"])
+        if item.slot == "boots" and item.has("move_speed") and item.value("move_speed") < 20:
+            notes.append("장화 이동 속도가 20% 미만 — 액트 진행 중에는 25% 이상을 노리세요.")
+        if ev.missing:
+            notes.append("핵심 옵션 누락: " + ", ".join(ev.missing))
+        return notes
     if data.build_class(build_id) in ("witch", "sorceress"):
         return _caster_notes(item, build_id, ev, notes)
     if item.is_weapon:

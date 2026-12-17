@@ -81,8 +81,13 @@ class EvaluationRenderingTest(unittest.TestCase):
 
     def test_class_choices_and_filtering(self):
         classes = present.class_choices()
-        self.assertEqual([c[0] for c in classes], ["duelist", "witch", "sorceress"])
-        self.assertIn("위치", classes[1][1])
+        self.assertEqual([c[0] for c in classes],
+                         ["duelist", "warrior", "mercenary", "ranger", "huntress",
+                          "monk", "shadow", "witch", "sorceress", "druid"])
+        labels = dict(classes)
+        self.assertIn("위치", labels["witch"])
+        self.assertIn("워리어", labels["warrior"])
+        self.assertIn("드루이드", labels["druid"])
         duelist = present.build_choices("duelist")
         witch = present.build_choices("witch")
         self.assertEqual(len(duelist), 4)
@@ -93,6 +98,9 @@ class EvaluationRenderingTest(unittest.TestCase):
         sorceress = present.build_choices("sorceress")
         self.assertEqual(len(sorceress), 4)
         self.assertTrue(any("아이스 노바" in label for _k, label in sorceress))
+        for class_id in data.CLASS_IDS:
+            choices = present.build_choices(class_id)
+            self.assertTrue(2 <= len(choices) <= 4, class_id)
 
     def test_mini_text_has_class_icon(self):
         self.assertIn("🔮", present.mini_text("minion_infernalist", "act1"))
@@ -108,7 +116,7 @@ class MainSkillTest(unittest.TestCase):
     """전 빌드·전 구간에 주력 스킬이 한눈에 보여야 한다."""
 
     def test_every_build_and_stage_has_main_skill_line(self):
-        self.assertEqual(len(data.BUILDS), 11)
+        self.assertEqual(len(data.BUILDS), 32)
         for b in data.BUILDS:
             for key in data.STAGE_KEYS:
                 text, names = present.main_skill(b["id"], key)

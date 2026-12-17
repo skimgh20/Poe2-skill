@@ -162,11 +162,19 @@ MAIN_SKILLS = {
 
 
 def main_skill(build_id: str, stage_key: str):
-    """(표시 문구, ⭐ 붙일 스킬 이름 목록). 없으면 (None, [])."""
+    """(표시 문구, ⭐ 붙일 스킬 이름 목록). 없으면 (None, []).
+
+    MAIN_SKILLS 표에 없는 빌드(신규 직업)는 스킬 역할에 '주력'이라고
+    적힌 스킬을 그대로 주력으로 본다. 데이터와 표시가 어긋날 수 없다.
+    """
     entry = MAIN_SKILLS.get(build_id, {}).get(stage_key)
-    if not entry:
+    if entry:
+        return entry[0], list(entry[1])
+    stage = data.get_stage(build_id, stage_key)
+    names = [sk["name"] for sk in stage["skills"] if "주력" in sk["role"]]
+    if not names:
         return None, []
-    return entry[0], list(entry[1])
+    return " + ".join(names), names
 
 
 def main_skill_line(build_id: str, stage_key: str) -> Optional[str]:

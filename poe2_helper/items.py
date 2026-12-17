@@ -90,6 +90,7 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("활", "other_weapon"), ("bow", "other_weapon"),
     ("석궁", "other_weapon"), ("crossbow", "other_weapon"),
     ("클로", "other_weapon"), ("claw", "other_weapon"),
+    ("탈리스만", "other_weapon"), ("talisman", "other_weapon"),
 ]
 
 RARITY_KO = {"일반": "normal", "마법": "magic", "희귀": "rare", "고유": "unique"}

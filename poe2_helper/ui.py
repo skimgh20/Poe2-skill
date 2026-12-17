@@ -372,7 +372,8 @@ class DuelistHelperApp:
                             labelanchor="nw")
         box.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
         self.class_box = box
-        for c in range(len(data.CLASSES)):
+        # 직업 10개를 한 줄에 넣으면 글자가 잘리므로 5개씩 두 줄로 배치한다.
+        for c in range(5):
             box.columnconfigure(c, weight=1)
 
         self.class_buttons = {}
@@ -385,7 +386,7 @@ class DuelistHelperApp:
                 bd=0, highlightthickness=1, highlightbackground=self.c["alt"],
                 cursor="hand2", padx=10, pady=5,
             )
-            rb.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
+            rb.grid(row=i // 5, column=i % 5, sticky="ew", padx=4, pady=4)
             self.class_buttons[key] = rb
         self._paint_class_buttons()
 

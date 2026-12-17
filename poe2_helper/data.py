@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PoE2 1.0 'Conquerors of Wraeclast' 듀얼리스트·위치·소서리스 빌드/액트 데이터.
+"""PoE2 1.0 'Conquerors of Wraeclast' 전직업(10직업 32빌드) 빌드/액트 데이터.
 
 모든 데이터는 2026-12-11 출시된 1.0.0 기준 가이드에서 확인한 내용이며,
 각 항목의 ``source`` 와 ``confidence`` 에 근거를 남겼다.
@@ -11,7 +11,7 @@
 """
 
 PATCH = "1.0.0 (Conquerors of Wraeclast, 2026-12-11 출시)"
-PATCH_CHECKED = "2026-12-14"
+PATCH_CHECKED = "2026-12-17"
 
 SOURCES = {
     "game8_arctic": "Game8 — Arctic Cyclone Duelist leveling build (1.0)",
@@ -44,8 +44,15 @@ SOURCES = {
 # 직업: (키, 화면 라벨, 영문명)
 CLASSES = [
     ("duelist", "⚔️ 듀얼리스트", "Duelist"),
+    ("warrior", "🪓 워리어", "Warrior"),
+    ("mercenary", "🧨 머서너리", "Mercenary"),
+    ("ranger", "🏹 레인저", "Ranger"),
+    ("huntress", "🔱 헌트리스", "Huntress"),
+    ("monk", "👊 몽크", "Monk"),
+    ("shadow", "🌑 섀도우", "Shadow"),
     ("witch", "🔮 위치", "Witch"),
     ("sorceress", "✨ 소서리스", "Sorceress"),
+    ("druid", "🌿 드루이드", "Druid"),
 ]
 
 CLASS_IDS = [c[0] for c in CLASSES]
@@ -68,6 +75,48 @@ CLASS_LABELS = {
         "title": "소서리스",
         "combo": "운용 & 콤보",
         "attr": "패시브 & 능력치 (지능·원소)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "warrior": {
+        "title": "워리어",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (힘·방어도)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "mercenary": {
+        "title": "머서너리",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (힘·민첩)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "ranger": {
+        "title": "레인저",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (민첩·회피)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "huntress": {
+        "title": "헌트리스",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (민첩·회피)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "monk": {
+        "title": "몽크",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (민첩·지능)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "shadow": {
+        "title": "섀도우",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (민첩·지능)",
+        "spirit": "정신력 젬 (Spirit)",
+    },
+    "druid": {
+        "title": "드루이드",
+        "combo": "운용 & 콤보",
+        "attr": "패시브 & 능력치 (힘·지능)",
         "spirit": "정신력 젬 (Spirit)",
     },
 }
@@ -1424,7 +1473,12 @@ from .sorceress import SORCERESS_BUILDS
 for _b in SORCERESS_BUILDS:
     _b["class"] = "sorceress"
 
-BUILDS = [ARCTIC, BLEED, KNIGHT, CHARGED, MINION, EDLICH, EXSANG] + SORCERESS_BUILDS
+from .builds_extra import EXTRA_BUILDS, SOURCES_EXTRA
+
+SOURCES.update(SOURCES_EXTRA)
+
+BUILDS = ([ARCTIC, BLEED, KNIGHT, CHARGED, MINION, EDLICH, EXSANG]
+          + SORCERESS_BUILDS + EXTRA_BUILDS)
 
 BUILD_BY_ID = {b["id"]: b for b in BUILDS}
 
@@ -1562,6 +1616,9 @@ ASCENDANCY_ORDER = {
         "십자군 이끌기 (Lead the Crusade) → 영광스러운 입장 (Glorious Entrance)",
     ],
 }
+
+for _b in EXTRA_BUILDS:
+    ASCENDANCY_ORDER[_b["id"]] = _b["asc_order"]
 
 # 화면 하단 범례
 NAME_LEGEND = "한글명은 poe2db 한국어판 기준. *표시는 한글명 미확인(괄호 영문명이 정확한 이름)."

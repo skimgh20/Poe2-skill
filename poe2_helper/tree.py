@@ -34,7 +34,9 @@ def nodes_by_name() -> Dict[str, List[str]]:
     return out
 
 
-_EN = re.compile(r"\(([A-Za-z][A-Za-z'’\- ]{2,})\)")
+# 괄호 안 영문 노드명. "Unleash Hell!", "Target: The Lord's Labyrinth",
+# "The Mórrigan's Balance", "I am the Blizzard..." 같은 이름도 잡는다.
+_EN = re.compile(r"\((\.{0,3}[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’\-\.,:! ]{2,})\)")
 
 
 def target_nodes(build_id: str) -> List[Tuple[str, str, str]]:
@@ -58,7 +60,33 @@ def target_nodes(build_id: str) -> List[Tuple[str, str, str]]:
                 out.append((name, ids[0], stage_key))
     return out
 
-CLASS_START = {"duelist": "50986", "witch": "54447", "sorceress": "54447"}
+# 시작점은 능력치 쌍별로 공유된다(GGG 트리 export의 직업 시작 노드).
+# 힘=워리어, 힘/민첩=듀얼리스트·머서너리, 민첩=레인저·헌트리스,
+# 민첩/지능=몽크·섀도우, 지능=위치·소서리스, 힘/지능=드루이드.
+CLASS_START = {
+    "warrior": "47175", "duelist": "50986", "mercenary": "50986",
+    "ranger": "50459", "huntress": "50459", "monk": "44683",
+    "shadow": "44683", "witch": "54447", "sorceress": "54447",
+    "druid": "61525",
+}
+
+ASCENDANCY_NAMES = {
+    "Duelist1": "Master at Arms", "Duelist2": "Knight",
+    "Witch1": "Infernalist", "Witch2": "Blood Mage", "Witch3": "Lich",
+    "Sorceress1": "Stormweaver", "Sorceress2": "Chronomancer",
+    "Sorceress3": "Disciple of Varashta",
+    "Warrior1": "Titan", "Warrior2": "Warbringer",
+    "Warrior3": "Smith of Kitava",
+    "Mercenary1": "Tactician", "Mercenary2": "Witchhunter",
+    "Mercenary3": "Gemling Legionnaire",
+    "Ranger1": "Deadeye", "Ranger3": "Pathfinder",
+    "Huntress1": "Amazon", "Huntress2": "Spirit Walker",
+    "Huntress3": "Ritualist",
+    "Monk1": "Martial Artist", "Monk2": "Invoker",
+    "Monk3": "Acolyte of Chayula",
+    "Shadow1": "Assassin", "Shadow2": "Infiltrator",
+    "Druid1": "Oracle", "Druid2": "Shaman",
+}
 
 BUILD_ASCENDANCY = {
     "arctic_cyclone": "Duelist1", "bleed_cyclone": "Duelist1",
@@ -70,9 +98,25 @@ BUILD_ASCENDANCY = {
 }
 
 
+def build_ascendancy_id(build_id: str, stage_key: str = None):
+    """빌드의 전직 ID. 새 빌드는 데이터의 ascendancy_id 를 쓴다.
+
+    캠페인 전직과 최종 전직이 다른 빌드(가시 리추얼리스트)는
+    ascendancy_id_by_stage 로 구간별 전직 트리를 보여준다.
+    """
+    if build_id in BUILD_ASCENDANCY:
+        return BUILD_ASCENDANCY[build_id]
+    build = data.get_build(build_id)
+    if stage_key:
+        by_stage = build.get("ascendancy_id_by_stage") or {}
+        if stage_key in by_stage:
+            return by_stage[stage_key]
+    return build.get("ascendancy_id")
+
+
 def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
     """전직 트리 노드와 찍은 노드. 반환: (전체 id 목록, 찍은 id 집합)"""
-    asc = BUILD_ASCENDANCY.get(build_id)
+    asc = build_ascendancy_id(build_id, stage_key)
     nodes = load_tree()["nodes"]
     all_ids = [nid for nid, n in nodes.items() if n[5] == asc]
     exact = EXACT_TREES.get(build_id, {}).get(stage_key) or []
@@ -83,6 +127,17 @@ def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
                 "Formative Years", "Traditions of Combat",
                 "Defensive Styles", "Passive Points"}
         taken = {n for n in all_ids if nodes[n][2] in want}
+    elif not taken and stage_key != "act1" and all_ids:
+        # 원본 트리(EXACT_TREES)가 없는 빌드: 전직 설명에 적힌 영문
+        # 노드명을 그 구간까지 누적해 찍은 노드로 본다(근사 표시).
+        build = data.get_build(build_id)
+        want = set()
+        for key in data.STAGE_KEYS:
+            for text in build["stages"][key]["ascendancy"]:
+                want.update(name.strip() for name in _EN.findall(text))
+            if key == stage_key:
+                break
+        taken = {n for n in all_ids if nodes[n][2] in want}
     # 게임처럼 시작점부터 찍은 노드까지 길이 이어지게 중간 노드를 채운다
     adj = {n: set() for n in all_ids}
     for n in all_ids:
@@ -90,12 +145,12 @@ def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
             if o in adj:
                 adj[n].add(o)
                 adj[o].add(n)
-    asc_name = {"Duelist1": "Master at Arms", "Duelist2": "Knight",
-                "Witch1": "Infernalist", "Witch2": "Blood Mage",
-                "Witch3": "Lich", "Sorceress1": "Stormweaver",
-                "Sorceress2": "Chronomancer",
-                "Sorceress3": "Disciple of Varashta"}.get(asc)
+    asc_name = ASCENDANCY_NAMES.get(asc)
     start = next((n for n in all_ids if nodes[n][2] == asc_name), None)
+    if start is None and all_ids:
+        # 트리 export에 전직 이름 노드가 없는 경우(젬링·인보커 등)는
+        # 연결이 가장 많은 중심 노드를 시작점으로 본다.
+        start = max(all_ids, key=lambda n: len(adj[n]))
     if taken and start:
         from collections import deque
         prev = {start: None}

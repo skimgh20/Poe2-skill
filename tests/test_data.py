@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""빌드/액트 데이터 완전성 테스트 — 듀얼리스트 4빌드 + 위치 3빌드 + 소서리스 4빌드 × 4액트 구간."""
+"""빌드/액트 데이터 완전성 테스트 — 10직업 32빌드 × 4액트 구간."""
 
 import os
 import re
@@ -12,21 +12,28 @@ from poe2_helper import data
 
 
 class BuildCompletenessTest(unittest.TestCase):
-    def test_eleven_builds_in_three_classes(self):
-        self.assertEqual(len(data.BUILDS), 11)
-        self.assertEqual(data.BUILD_IDS,
-                         ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash",
-                          "minion_infernalist", "ed_contagion_lich", "exsang_bloodmage",
-                          "ice_nova_chronomancer", "ember_firestorm_stormweaver",
-                          "spark_comet_stormweaver", "djinn_varashta"])
-        self.assertEqual(data.CLASS_IDS, ["duelist", "witch", "sorceress"])
-        self.assertEqual([b["id"] for b in data.builds_for_class("duelist")],
-                         ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash"])
-        self.assertEqual([b["id"] for b in data.builds_for_class("witch")],
-                         ["minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"])
-        self.assertEqual([b["id"] for b in data.builds_for_class("sorceress")],
-                         ["ice_nova_chronomancer", "ember_firestorm_stormweaver",
-                          "spark_comet_stormweaver", "djinn_varashta"])
+    def test_thirty_two_builds_in_ten_classes(self):
+        self.assertEqual(len(data.BUILDS), 32)
+        self.assertEqual(data.CLASS_IDS,
+                         ["duelist", "warrior", "mercenary", "ranger", "huntress",
+                          "monk", "shadow", "witch", "sorceress", "druid"])
+        expected = {
+            "duelist": ["arctic_cyclone", "bleed_cyclone", "knight_squire", "charged_slash"],
+            "warrior": ["sunder_titan", "shield_wall_warbringer", "shield_wall_smith"],
+            "mercenary": ["stormblast_tactician", "galvanic_witchhunter", "incendiary_gemling"],
+            "ranger": ["ice_shot_deadeye", "lightning_arrow_deadeye", "gas_arrow_pathfinder"],
+            "huntress": ["companion_spirit_walker", "lightning_spear_amazon", "thorns_ritualist"],
+            "monk": ["whirling_martial_artist", "ice_strike_invoker", "ice_shot_chayula"],
+            "shadow": ["shrapnel_trap_infiltrator", "viper_strike_infiltrator", "dagger_assassin"],
+            "witch": ["minion_infernalist", "ed_contagion_lich", "exsang_bloodmage"],
+            "sorceress": ["ice_nova_chronomancer", "ember_firestorm_stormweaver",
+                          "spark_comet_stormweaver", "djinn_varashta"],
+            "druid": ["plant_oracle", "bear_shaman", "totem_shaman"],
+        }
+        for class_id, build_ids in expected.items():
+            self.assertEqual([b["id"] for b in data.builds_for_class(class_id)],
+                             build_ids, class_id)
+            self.assertTrue(2 <= len(build_ids) <= 4, class_id)
 
     def test_build_meta_filled(self):
         ascendancy_words = {
@@ -41,6 +48,27 @@ class BuildCompletenessTest(unittest.TestCase):
             "ember_firestorm_stormweaver": "Stormweaver",
             "spark_comet_stormweaver": "Stormweaver",
             "djinn_varashta": "Disciple of Varashta",
+            "sunder_titan": "Titan",
+            "shield_wall_warbringer": "Warbringer",
+            "shield_wall_smith": "Smith of Kitava",
+            "stormblast_tactician": "Tactician",
+            "galvanic_witchhunter": "Witchhunter",
+            "incendiary_gemling": "Gemling Legionnaire",
+            "ice_shot_deadeye": "Deadeye",
+            "lightning_arrow_deadeye": "Deadeye",
+            "gas_arrow_pathfinder": "Pathfinder",
+            "companion_spirit_walker": "Spirit Walker",
+            "lightning_spear_amazon": "Amazon",
+            "thorns_ritualist": "Ritualist",
+            "whirling_martial_artist": "Martial Artist",
+            "ice_strike_invoker": "Invoker",
+            "ice_shot_chayula": "Acolyte of Chayula",
+            "shrapnel_trap_infiltrator": "Infiltrator",
+            "viper_strike_infiltrator": "Infiltrator",
+            "dagger_assassin": "Assassin",
+            "plant_oracle": "Oracle",
+            "bear_shaman": "Shaman",
+            "totem_shaman": "Shaman",
         }
         for b in data.BUILDS:
             for key in ("id", "name", "short", "class", "ascendancy", "tagline", "focus",
@@ -109,6 +137,9 @@ class BuildCompletenessTest(unittest.TestCase):
         self.assertEqual(data.build_class("knight_squire"), "duelist")
         self.assertEqual(data.build_class("없는-빌드"), "duelist")
         self.assertEqual(data.class_label("witch"), "🔮 위치")
+        self.assertEqual(data.class_label("warrior"), "🪓 워리어")
+        self.assertEqual(data.class_name("druid"), "Druid")
+        self.assertEqual(data.build_class("plant_oracle"), "druid")
         self.assertEqual(data.class_name("witch"), "Witch")
         self.assertEqual(data.class_icon("duelist"), "⚔️")
         self.assertEqual(data.class_labels("witch")["combo"], "운용 & 콤보")
