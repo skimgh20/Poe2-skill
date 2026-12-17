@@ -33,8 +33,8 @@ class ViewTabTest(ui_fixture.FakeTkUiTest):
         self.assertTrue(self.app.item_panel.winfo_ismapped())
         self.assertTrue(self.app.eval_on)
         self.assertTrue(self.app.auto_clip_var.get())
-        self.assertEqual(self.app.full.rowcfg[5]["weight"], 0)
-        self.assertEqual(self.app.full.rowcfg[6]["weight"], 3)
+        self.assertEqual(self.app.full.rowcfg[6]["weight"], 0)
+        self.assertEqual(self.app.full.rowcfg[7]["weight"], 3)
 
     def test_build_tab_hides_item_panel(self):
         self.app.set_view("build")
@@ -43,7 +43,7 @@ class ViewTabTest(ui_fixture.FakeTkUiTest):
         for frame in self.app._guide_frames():
             self.assertTrue(frame.winfo_ismapped())
         self.assertFalse(self.app.item_panel.winfo_ismapped())
-        self.assertEqual(self.app.full.rowcfg[6]["weight"], 0)
+        self.assertEqual(self.app.full.rowcfg[7]["weight"], 0)
 
     def test_back_to_both_restores_all(self):
         self.app.set_view("item")
@@ -53,7 +53,7 @@ class ViewTabTest(ui_fixture.FakeTkUiTest):
         for frame in self.app._guide_frames():
             self.assertTrue(frame.winfo_ismapped())
         self.assertTrue(self.app.item_panel.winfo_ismapped())
-        self.assertEqual(self.app.full.rowcfg[5]["weight"], 2)
+        self.assertEqual(self.app.full.rowcfg[6]["weight"], 2)
 
     def test_evaluation_still_works_on_item_tab(self):
         self.app.set_view("item")

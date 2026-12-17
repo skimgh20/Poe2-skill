@@ -7,6 +7,8 @@
 * 메뉴 탭: 📖 빌드 / 🎯 아이템 / ▦ 둘 다 — 눌러서 보는 화면을 바꾼다.
   빌드나 아이템 하나만 보면 창이 확 작아진다.
 * 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
+  빌드를 정한 뒤에는 선택 영역을 접어(▲ 선택 접기) 가이드만 크게 볼 수 있고,
+  접힌 상태에서는 선택한 직업·빌드·액트 구간이 한 줄 요약으로 남는다.
 * 아이템 화면: Ctrl+C 아이템 감정 (자동 감지 500ms 폴링 / 붙여넣기 / 예시)
   — 감별 OFF 면 이 패널을 접는다.
 * Windows 에서는 전역 F9 단축키(poe2_helper/hotkey.py, 표준 라이브러리 ctypes)로
@@ -157,6 +159,9 @@ class DuelistHelperApp:
         self.view_mode = self.settings.get("view_mode")
         if self.view_mode not in VIEW_MODES:
             self.view_mode = "both" if self.settings.get("guide_open", True) else "item"
+        # 빌드 선택 영역(직업·빌드·액트) 접힘 — 빌드를 정하면 접어 두고
+        # 가이드만 크게 본다. 접힌 상태는 설정에 저장돼 다음 실행에도 유지된다.
+        self.selector_collapsed = bool(self.settings.get("selector_collapsed", False))
         self._guide_height = 0
         self.hotkey: Optional[hotkeys.GlobalHotkey] = None
         # 자동 업데이트 상태 — 새 버전이 확인되면 release 가 채워진다.
@@ -219,11 +224,14 @@ class DuelistHelperApp:
         self.full = tk.Frame(self.root, bg=self.c["bg"])
         self.full.pack(fill="both", expand=True)
         self.full.columnconfigure(0, weight=1)
-        self.full.rowconfigure(5, weight=2)
-        self.full.rowconfigure(6, weight=3)
+        # 행 구성: 0 상단 바 / 1 투명도 / 2 선택 접기 바 / 3 직업 / 4 빌드
+        #          5 액트 구간 / 6 가이드(패시브·캠페인 공용) / 7 아이템 / 8 상태
+        self.full.rowconfigure(6, weight=2)
+        self.full.rowconfigure(7, weight=3)
 
         self._make_top_bar(self.full)
         self._make_opacity_row(self.full)
+        self._make_selector_bar(self.full)
         self._make_class_selector(self.full)
         self._make_build_selector(self.full)
         self._make_stage_tabs(self.full)
@@ -366,11 +374,107 @@ class DuelistHelperApp:
         self.update_btn.grid(row=0, column=4, sticky="e", padx=(6, 0))
 
 
+    # ------------------------------------------------------ 빌드 선택 접기/펼치기
+    def _make_selector_bar(self, parent) -> None:
+        """선택 영역(직업·빌드·액트) 위 한 줄 바 — 접기 토글과 선택 요약.
+
+        빌드를 정한 뒤 접으면 아래 선택 칸이 사라지고 가이드가 그만큼
+        위로 올라와 더 많이 보인다. 접힌 동안에는 뭘 골랐는지 한 줄
+        요약(직업 · 빌드 · 액트 구간)이 이 바에 남는다.
+        """
+        bar = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
+                       highlightbackground=self.c["border"],
+                       highlightcolor=self.c["border"])
+        bar.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        bar.columnconfigure(0, weight=1)
+        self.selector_bar = bar
+        self._selector_wrap = 0
+        self.selector_summary = tk.Label(
+            bar, text="", bg=self.c["panel"], fg=self.c["text"],
+            font=(self.family, 9, "bold"), anchor="w", justify="left")
+        self.selector_summary.grid(row=0, column=0, sticky="ew",
+                                   padx=(8, 4), pady=4)
+        self.selector_toggle_btn = self._button(
+            bar, "", self.toggle_selector, font_size=9, pad=3)
+        self.selector_toggle_btn.grid(row=0, column=1, padx=(4, 6), pady=4)
+        # 창 너비에 맞춰 요약 줄바꿈 폭을 잡는다(좁으면 두 줄로 접히고,
+        # 넓으면 한 줄로 펴진다 — 글자가 잘리지 않게).
+        bar.bind("<Configure>", self._on_selector_bar_configure)
+        self._paint_selector_bar()
+
+    def _on_selector_bar_configure(self, event) -> None:
+        width = getattr(event, "width", 0) or 0
+        if width <= 0:
+            return
+        # 토글 버튼(약 120px)과 여백을 뺀 나머지가 요약 자리다.
+        wrap = max(160, width - 132)
+        if wrap != self._selector_wrap:
+            self._selector_wrap = wrap
+            try:
+                self.selector_summary.configure(wraplength=wrap)
+            except Exception:
+                pass
+
+    def _selector_summary_text(self) -> str:
+        build = data.get_build(self.build_id)
+        icon = build["name"].split(" ")[0]
+        return (f"{data.class_label(self.class_id)} · {icon} {build['short']}"
+                f" · {data.stage_label(self.stage_key)}")
+
+    def _paint_selector_bar(self) -> None:
+        """접힘 상태에 맞춰 요약 문구와 토글 버튼을 칠한다(전 테마 공용)."""
+        label = getattr(self, "selector_summary", None)
+        if label is not None:
+            try:
+                if self.selector_collapsed:
+                    label.configure(text=self._selector_summary_text(),
+                                    bg=self.c["panel"], fg=self.c["text"],
+                                    font=(self.family, 9, "bold"))
+                else:
+                    label.configure(text="직업 · 빌드 · 액트 구간",
+                                    bg=self.c["panel"], fg=self.c["dim"],
+                                    font=(self.family, 9))
+            except Exception:
+                pass
+        btn = getattr(self, "selector_toggle_btn", None)
+        if btn is not None:
+            try:
+                if self.selector_collapsed:
+                    # 접힌 동안은 강조색으로 칠해 펼치는 버튼이 바로 보이게.
+                    btn.configure(text="▼ 선택 펼치기", bg=self.c["accent"],
+                                  fg=self.c["bg"],
+                                  highlightbackground=self.c["accent_light"],
+                                  highlightcolor=self.c["accent_light"],
+                                  activebackground=self.c["accent_light"],
+                                  activeforeground=self.c["bg"])
+                else:
+                    btn.configure(text="▲ 선택 접기", bg=self.c["alt"],
+                                  fg=self.c["text"],
+                                  highlightbackground=self.c["border"],
+                                  highlightcolor=self.c["accent"],
+                                  activebackground=self.c["accent"],
+                                  activeforeground=self.c["bg"])
+            except Exception:
+                pass
+
+    def toggle_selector(self) -> None:
+        self.set_selector_collapsed(not self.selector_collapsed)
+
+    def set_selector_collapsed(self, collapsed: bool) -> None:
+        self.selector_collapsed = bool(collapsed)
+        self.settings["selector_collapsed"] = self.selector_collapsed
+        _save_settings(self.settings)
+        self._apply_view_state()
+        if self.selector_collapsed:
+            self._set_status(f"선택 접음 · {self._selector_summary_text()}")
+        else:
+            self._set_status("선택 펼침 · 직업·빌드·액트 구간을 바꿀 수 있어")
+
     def _make_class_selector(self, parent) -> None:
         box = tk.LabelFrame(parent, text=" 직업 ", bg=self.c["panel"], fg=self.c["accent"],
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
-        box.grid(row=2, column=0, sticky="ew", padx=10, pady=(4, 2))
+        box.grid(row=3, column=0, sticky="ew", padx=10, pady=(4, 2))
         self.class_box = box
         # 직업 10개를 한 줄에 넣으면 글자가 잘리므로 5개씩 두 줄로 배치한다.
         for c in range(5):
@@ -414,7 +518,7 @@ class DuelistHelperApp:
         box = tk.LabelFrame(parent, text=" 빌드 ", bg=self.c["panel"], fg=self.c["accent"],
                             font=(self.family, 9, "bold"), bd=1, relief="flat",
                             labelanchor="nw")
-        box.grid(row=3, column=0, sticky="ew", padx=10, pady=4)
+        box.grid(row=4, column=0, sticky="ew", padx=10, pady=4)
         box.columnconfigure(0, weight=1)
         self.build_box = box
         self.build_buttons = {}
@@ -439,7 +543,7 @@ class DuelistHelperApp:
 
     def _make_stage_tabs(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["bg"])
-        wrap.grid(row=4, column=0, sticky="ew", padx=10, pady=(2, 4))
+        wrap.grid(row=5, column=0, sticky="ew", padx=10, pady=(2, 4))
         self.stage_wrap = wrap
         for c in range(4):
             wrap.columnconfigure(c, weight=1)
@@ -511,7 +615,7 @@ class DuelistHelperApp:
 
     def _make_content(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1, highlightbackground=self.c["border"])
-        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
         self.content_wrap = wrap
         wrap.rowconfigure(0, weight=1)
         wrap.columnconfigure(0, weight=1)
@@ -522,7 +626,7 @@ class DuelistHelperApp:
 
     def _make_item_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["bg"])
-        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=(4, 4))
+        wrap.grid(row=7, column=0, sticky="nsew", padx=10, pady=(4, 4))
         wrap.rowconfigure(3, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.item_panel = wrap          # 감별 OFF 때 grid_remove 로 접는다
@@ -701,6 +805,7 @@ class DuelistHelperApp:
         self._paint_view_buttons()
         self._paint_eval_buttons()
         self._paint_decor_buttons()
+        self._paint_selector_bar()
         self.refresh_stage()
         self.settings["theme"] = theme_id
         _save_settings(self.settings)
@@ -745,7 +850,7 @@ class DuelistHelperApp:
     def _make_tree_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
                         highlightbackground=self.c["border"])
-        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.tree_panel = wrap
@@ -1178,7 +1283,7 @@ class DuelistHelperApp:
     def _make_campaign_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["panel"], highlightthickness=1,
                         highlightbackground=self.c["border"])
-        wrap.grid(row=5, column=0, sticky="nsew", padx=10, pady=2)
+        wrap.grid(row=6, column=0, sticky="nsew", padx=10, pady=2)
         wrap.rowconfigure(1, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.campaign_panel = wrap
@@ -1234,7 +1339,7 @@ class DuelistHelperApp:
             fg=self.c["dim"], font=(self.family, 8), anchor="w",
             justify="left", wraplength=408)
         self.status_label.grid(
-            row=7, column=0, sticky="ew", padx=16, pady=(0, 8))
+            row=8, column=0, sticky="ew", padx=16, pady=(0, 8))
 
     # ------------------------------------------------------------------ 메뉴 탭 (빌드/아이템/둘 다)
     @property
@@ -1242,12 +1347,30 @@ class DuelistHelperApp:
         """예전 이름 호환 — 빌드 화면이 보이는지."""
         return self.view_mode in ("build", "both")
 
-    def _guide_frames(self):
+    def _selector_frames(self):
+        """접으면 사라지는 선택 칸들 — 직업 버튼·빌드 목록·액트 구간 버튼."""
         frames = []
-        for name in ("class_box", "build_box", "stage_wrap", "content_wrap"):
+        for name in ("class_box", "build_box", "stage_wrap"):
             frame = getattr(self, name, None)
             if frame is not None:
                 frames.append(frame)
+        return frames
+
+    def _guide_frames(self):
+        """지금 가이드 화면에 실제로 보이는 칸들(창 축소 높이 계산용).
+
+        접힌 동안에는 선택 칸이 빠져 있어, 아이템 화면으로 갈 때
+        숨은 칸 높이까지 창을 줄이지 않는다.
+        """
+        frames = []
+        bar = getattr(self, "selector_bar", None)
+        if bar is not None:
+            frames.append(bar)
+        if not self.selector_collapsed:
+            frames.extend(self._selector_frames())
+        content = getattr(self, "content_wrap", None)
+        if content is not None:
+            frames.append(content)
         return frames
 
     def set_view(self, mode: str) -> None:
@@ -1273,14 +1396,29 @@ class DuelistHelperApp:
         if resize and not self.mini:
             self._resize_for_view(frames, was_item_only=was_item_only)
         show_guide = self.view_mode in ("build", "both")
-        for frame in frames:
+        # 접기 바와 가이드는 빌드/둘 다 화면에서만, 선택 칸은 접히지
+        # 않았을 때만 보인다. 접으면 가이드 행(6)이 빈 공간을 차지해
+        # 내용이 위로 올라오고 더 많이 보인다.
+        show_selector = show_guide and not self.selector_collapsed
+        for frame in self._selector_frames():
             try:
-                if show_guide:
+                if show_selector:
                     frame.grid()
                 else:
                     frame.grid_remove()
             except Exception:
                 pass
+        for name in ("selector_bar", "content_wrap"):
+            frame = getattr(self, name, None)
+            if frame is not None:
+                try:
+                    if show_guide:
+                        frame.grid()
+                    else:
+                        frame.grid_remove()
+                except Exception:
+                    pass
+        self._paint_selector_bar()
         for name, mode in (("tree_panel", "tree"), ("campaign_panel", "campaign")):
             panel = getattr(self, name, None)
             if panel is not None:
@@ -1304,8 +1442,8 @@ class DuelistHelperApp:
             except Exception:
                 pass
         try:
-            self.full.rowconfigure(5, weight=2 if show_guide or self.view_mode in ("tree", "campaign") else 0)
-            self.full.rowconfigure(6, weight=3 if show_item else 0)
+            self.full.rowconfigure(6, weight=2 if show_guide or self.view_mode in ("tree", "campaign") else 0)
+            self.full.rowconfigure(7, weight=3 if show_item else 0)
         except Exception:
             pass
         self._paint_view_buttons()
@@ -1574,6 +1712,8 @@ class DuelistHelperApp:
         build = data.get_build(self.build_id)
         self.root.title(f"{APP_TITLE} — {build['short']} · {data.stage_label(self.stage_key)}")
         self._paint_class_buttons()
+        # 직업·빌드·액트가 바뀌면 접힌 상태의 한 줄 요약도 따라 바뀐다.
+        self._paint_selector_bar()
 
     def select_stage(self, key: str) -> None:
         if key not in data.STAGE_KEYS:
@@ -1906,6 +2046,7 @@ class DuelistHelperApp:
             "current_gear": self.current_gear,
             "theme": self.theme_id,
             "kkamang_on": bool(self.kkamang_on),
+            "selector_collapsed": bool(self.selector_collapsed),
         })
         _save_settings(self.settings)
         self.root.destroy()
