@@ -102,6 +102,7 @@ class EvalToggleTest(ui_fixture.FakeTkUiTest):
         # 전역 등록 실패(비-Windows 또는 다른 앱이 F9 점유) — 그래도 앱은 정상 동작
         self.assertFalse(self.app.hotkey.registered)
         self.assertIn("F9", self.app.hotkey.error)
+        self.app.open_options_window()
         self.assertEqual(self.app.hotkey_label.options["text"], "⌨ F9 창 안")
         self.assertIn("F9 창 안", self.app.status_var.get())
         # 등록이 안 돼도 창 안 F9 로 켜고 끌 수 있다
@@ -128,6 +129,7 @@ class EvalToggleTest(ui_fixture.FakeTkUiTest):
         app = self.ui.DuelistHelperApp(root)
         try:
             self.assertTrue(app.hotkey.registered)
+            app.open_options_window()
             self.assertEqual(app.hotkey_label.options["text"], "⌨ F9 전역")
             self.assertIn("F9 전역", app.status_var.get())
             # 전역 감지 → after() 폴링 경로로 토글

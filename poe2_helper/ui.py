@@ -3,7 +3,10 @@
 
 구성
 ----
-* 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / 항상 위 / 미니 모드 / 투명도
+* 상단: 🔍 감별 ON/OFF(한 번에 켜고 끄기, F9) / ⚙ 옵션 / 미니 모드
+* 옵션 창(⚙): 테마 색상·투명도·항상 위·까망이 ON/OFF·대화 알림음
+  (종류 고르기·미리듣기·소리 ON/OFF)을 한곳에 모았다. 바꾸면 즉시
+  반영되고 기존 설정 파일에 그대로 저장된다.
 * 메뉴 탭: 📖 빌드 / 🎯 아이템 / 🌳 패시브 / ✅ 캠페인 / 💬 대화 / ▦ 둘 다
   — 눌러서 보는 화면을 바꾼다. 빌드나 아이템 하나만 보면 창이 확 작아진다.
 * 대화 화면: ntfy.sh 공개 토픽으로 헬퍼 사용자끼리 채팅한다(chat.py).
@@ -22,9 +25,9 @@
   게임 창이 앞에 있어도 감별을 켜고 끌 수 있다.
 * 시작할 때 GitHub Releases 에서 새 버전을 확인하고, 있으면 업데이트 버튼이
   금색으로 바뀐다. 누르면 새 EXE 를 받아 교체·재시작한다(updater.py).
-* 꾸미기: 상단에서 테마 색상(기본 다크/보라/파랑/초록/흰색)을 고를 수 있고,
+* 꾸미기: ⚙ 옵션에서 테마 색상(기본 다크/보라/파랑/초록/흰색)을 고를 수 있고,
   아이템 칸 구석의 까망이가 판정 결과를 말풍선으로 말해준다.
-  까망이는 상단 토글 버튼으로 켜고 끌 수 있다. 둘 다 설정에 저장된다.
+  까망이 켜기/끄기도 옵션에 있다. 둘 다 설정에 저장된다.
 
 이 파일은 tkinter 가 있는 환경(Windows/macOS, python3-tk 포함 리눅스)에서만
 동작한다. 파서/평가/텍스트 조립 로직은 별도 모듈에 있어 tkinter 없이 테스트된다.
@@ -150,13 +153,6 @@ def normalize_chat_sound(sound_id) -> str:
 def chat_sound_label(sound_id) -> str:
     sound_id = normalize_chat_sound(sound_id)
     return dict(CHAT_SOUND_OPTIONS)[sound_id]
-
-
-def next_chat_sound(sound_id) -> str:
-    """선택 버튼을 누를 때마다 다음 알림음으로 순환한다."""
-    sound_id = normalize_chat_sound(sound_id)
-    index = CHAT_SOUND_IDS.index(sound_id)
-    return CHAT_SOUND_IDS[(index + 1) % len(CHAT_SOUND_IDS)]
 
 
 def _play_notification_sound(root=None, sound_id="default") -> bool:
@@ -292,6 +288,19 @@ class DuelistHelperApp:
         self.chat_nick_var = None
         self.chat_status_var = None
         self.chat_input_var = None
+        # 옵션 창 — 테마·투명도·항상 위·까망이·알림음을 모은 별도 창.
+        # 닫혀 있을 때는 위젯 참조가 None 이고, 열 때 새로 만든다.
+        self.options_window = None
+        self.theme_buttons = {}
+        self.kkamang_btn = None
+        self.opacity_label = None
+        self.opacity_scale = None
+        self.hotkey_label = None
+        self.options_topmost_check = None
+        self.options_sound_btn = None
+        self.options_sound_menu = None
+        self.options_sound_var = None
+        self.options_sound_preview_btn = None
         self._update_release: Optional[updater.ReleaseInfo] = None
         self._update_busy = False
         self._update_progress_pct = -1
@@ -347,13 +356,13 @@ class DuelistHelperApp:
         self.full = tk.Frame(self.root, bg=self.c["bg"])
         self.full.pack(fill="both", expand=True)
         self.full.columnconfigure(0, weight=1)
-        # 행 구성: 0 상단 바 / 1 투명도 / 2 선택 접기 바 / 3 직업 / 4 빌드
+        # 행 구성: 0 상단 바 / 2 선택 접기 바 / 3 직업 / 4 빌드
         #          5 액트 구간 / 6 가이드(패시브·캠페인 공용) / 7 아이템 / 8 상태
+        # (1행은 예전 투명도 줄 자리 — 옵션으로 옮겨 비어 있다)
         self.full.rowconfigure(6, weight=2)
         self.full.rowconfigure(7, weight=3)
 
         self._make_top_bar(self.full)
-        self._make_opacity_row(self.full)
         self._make_selector_bar(self.full)
         self._make_class_selector(self.full)
         self._make_build_selector(self.full)
@@ -385,16 +394,19 @@ class DuelistHelperApp:
                          font=(self.family, 13, "bold"), anchor="w")
         title.grid(row=0, column=0, sticky="w", padx=(8, 4), pady=6)
 
-        pin = tk.Checkbutton(
-            bar, text="📌 항상 위", variable=self.topmost_var, command=self._apply_topmost,
-            bg=self.c["panel"], fg=self.c["soft"], activebackground=self.c["panel"], activeforeground=self.c["accent"],
-            selectcolor=self.c["alt"], font=(self.family, 9), bd=0, highlightthickness=0,
-            cursor="hand2",
-        )
-        pin.grid(row=0, column=1, padx=4)
+        # 업데이트 확인/적용 버튼 — 새 버전이 있으면 금색으로 바뀐다.
+        # 예전 투명도 줄에 있던 것을 상단으로 올려 항상 보이게 둔다.
+        self.update_btn = self._button(
+            bar, f"🔄 v{__version__}", self.on_update_click, font_size=8, pad=2)
+        self.update_btn.grid(row=0, column=1, padx=(4, 2))
+
+        # 테마·투명도·항상 위·까망이·알림음은 ⚙ 옵션 창 한곳에 모았다.
+        self.options_btn = self._button(
+            bar, "⚙ 옵션", self.open_options_window, font_size=9)
+        self.options_btn.grid(row=0, column=2, padx=(2, 2))
 
         mini = self._button(bar, "◻ 미니", self.toggle_mini, font_size=9)
-        mini.grid(row=0, column=2, padx=(4, 8))
+        mini.grid(row=0, column=3, padx=(2, 8))
 
         # 한 번에 감별 ON/OFF — 맨 위에 폭을 꽉 채운 버튼으로 두어 바로 누를 수 있게.
         self.eval_toggle_btn = tk.Button(
@@ -404,12 +416,12 @@ class DuelistHelperApp:
             highlightthickness=1, highlightbackground=self.c["accent_light"], highlightcolor=self.c["accent_light"],
             padx=8, pady=6, cursor="hand2",
         )
-        self.eval_toggle_btn.grid(row=1, column=0, columnspan=3, sticky="ew",
+        self.eval_toggle_btn.grid(row=1, column=0, columnspan=4, sticky="ew",
                                   padx=8, pady=(0, 6))
 
         # 메뉴 탭 — 빌드 / 아이템 / 둘 다. 하나만 보면 창이 작아진다.
         tabs = tk.Frame(bar, bg=self.c["panel"])
-        tabs.grid(row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(0, 8))
+        tabs.grid(row=2, column=0, columnspan=4, sticky="ew", padx=8, pady=(0, 8))
         self.view_buttons = {}
         for i, (key, label) in enumerate(VIEW_TABS):
             tabs.columnconfigure(i, weight=1)
@@ -418,38 +430,238 @@ class DuelistHelperApp:
             btn.grid(row=0, column=i, sticky="ew", padx=2)
             self.view_buttons[key] = btn
 
-        self._make_decor_row(bar)
+    # ------------------------------------------------------------------ 옵션 창
+    def open_options_window(self):
+        """⚙ 옵션 창을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
 
-    def _make_decor_row(self, bar) -> None:
-        """테마 고르기 + 까망이 켜기/끄기 줄 — 상단에 눈에 띄게 둔다."""
-        row = tk.Frame(bar, bg=self.c["panel"])
-        row.grid(row=3, column=0, columnspan=3, sticky="ew", padx=8, pady=(0, 8))
-        tk.Label(row, text="🎨 테마", bg=self.c["panel"], fg=self.c["dim"],
-                 font=(self.family, 9)).pack(side="left", padx=(2, 4))
+        테마·투명도·항상 위·까망이·대화 알림음을 한곳에 모았다.
+        예전처럼 상단·대화 화면에 흩어 두지 않아 중복으로 헷갈리지 않는다.
+        바꾸면 즉시 반영되고 기존 설정 파일에 그대로 저장된다.
+        """
+        window = getattr(self, "options_window", None)
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.lift()
+                    try:
+                        window.focus_force()
+                    except Exception:
+                        pass
+                    self._paint_options_buttons()
+                    return window
+            except Exception:
+                pass
+            self.options_window = None
+        try:
+            window = tk.Toplevel(self.root)
+        except Exception:
+            return None
+        self.options_window = window
+        try:
+            window.title("⚙ PoE2-Helper 옵션")
+        except Exception:
+            pass
+        try:
+            window.configure(bg=self.c["bg"])
+        except Exception:
+            pass
+        geometry = self.settings.get("options_window_geometry") or "400x480"
+        parts = self._geometry_parts(geometry)
+        if not parts or parts[0] < 340 or parts[1] < 400:
+            pos = parts[2] if parts else ""
+            geometry = f"400x480{pos}"
+        try:
+            window.geometry(str(geometry))
+            window.minsize(360, 440)
+        except Exception:
+            pass
+        # 메인 창과 같은 항상 위·투명도를 따라간다.
+        try:
+            window.attributes("-topmost", bool(self.topmost_var.get()))
+            window.attributes(
+                "-alpha", max(0.35, int(self.opacity_var.get()) / 100.0))
+        except Exception:
+            pass
+
+        wrap = tk.Frame(window, bg=self.c["bg"])
+        wrap.pack(fill="both", expand=True, padx=14, pady=12)
+        wrap.columnconfigure(0, weight=1)
+
+        head = tk.Frame(wrap, bg=self.c["bg"])
+        head.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        head.columnconfigure(0, weight=1)
+        tk.Label(head, text="⚙ 옵션", bg=self.c["bg"], fg=self.c["accent"],
+                 font=(self.family, 14, "bold"), anchor="w").grid(
+                     row=0, column=0, sticky="w")
+        self.options_close_btn = self._button(
+            head, "닫기", self.close_options_window, font_size=9)
+        self.options_close_btn.grid(row=0, column=1, sticky="e")
+
+        row = 1
+
+        def section(title):
+            nonlocal row
+            tk.Label(wrap, text=title, bg=self.c["bg"], fg=self.c["accent"],
+                     font=(self.family, 10, "bold"), anchor="w").grid(
+                         row=row, column=0, sticky="ew", pady=(10, 4))
+            row += 1
+
+        # --- 테마 ---
+        section("🎨 테마 색상")
+        theme_row = tk.Frame(wrap, bg=self.c["bg"])
+        theme_row.grid(row=row, column=0, sticky="ew")
+        row += 1
         self.theme_buttons = {}
         for theme_id in decor.THEME_IDS:
-            btn = self._button(row, decor.theme_label(theme_id),
+            btn = self._button(theme_row, decor.theme_label(theme_id),
                                lambda t=theme_id: self.set_theme(t),
-                               font_size=8, pad=2)
+                               font_size=9, pad=4)
             btn.pack(side="left", padx=2)
             self.theme_buttons[theme_id] = btn
+
+        # --- 투명도 ---
+        section("투명도")
+        opacity_row = tk.Frame(wrap, bg=self.c["bg"])
+        opacity_row.grid(row=row, column=0, sticky="ew")
+        row += 1
+        opacity_row.columnconfigure(0, weight=1)
+        self.opacity_scale = tk.Scale(
+            opacity_row, from_=60, to=100, orient="horizontal",
+            variable=self.opacity_var, command=self._on_opacity_change,
+            showvalue=0, bg=self.c["bg"], fg=self.c["text"],
+            troughcolor=self.c["alt"], activebackground=self.c["accent"],
+            highlightthickness=0, bd=0, sliderrelief="flat",
+            sliderlength=18, width=12,
+        )
+        self.opacity_scale.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.opacity_label = tk.Label(
+            opacity_row, text=f"{self.opacity_var.get()}%", bg=self.c["bg"],
+            fg=self.c["accent_light"], font=(self.family, 10, "bold"),
+            width=5, anchor="e")
+        self.opacity_label.grid(row=0, column=1, sticky="e")
+
+        # --- 항상 위 · 까망이 ---
+        section("창 · 까망이")
+        self.options_topmost_check = tk.Checkbutton(
+            wrap, text="📌 항상 위 (게임 위에 남기)",
+            variable=self.topmost_var, command=self._on_topmost_toggle,
+            bg=self.c["bg"], fg=self.c["text"],
+            activebackground=self.c["bg"], activeforeground=self.c["accent"],
+            selectcolor=self.c["alt"], font=(self.family, 10), bd=0,
+            highlightthickness=0, cursor="hand2", anchor="w",
+        )
+        self.options_topmost_check.grid(row=row, column=0, sticky="ew",
+                                        pady=(0, 6))
+        row += 1
         # 까망이 토글 — 친구가 싫어할 수도 있어서 크게, 바로 보이게 둔다.
         self.kkamang_btn = tk.Button(
-            row, text="", command=self.toggle_kkamang,
-            font=(self.family, 9, "bold"), relief="flat", bd=0,
-            highlightthickness=1, padx=10, pady=3, cursor="hand2")
-        self.kkamang_btn.pack(side="right", padx=2)
-        self._paint_decor_buttons()
+            wrap, text="", command=self.toggle_kkamang,
+            font=(self.family, 10, "bold"), relief="flat", bd=0,
+            highlightthickness=1, padx=10, pady=6, cursor="hand2")
+        self.kkamang_btn.grid(row=row, column=0, sticky="ew", pady=(0, 2))
+        row += 1
 
-    def _paint_decor_buttons(self) -> None:
+        # --- 대화 알림음 ---
+        section("💬 대화 알림음")
+        self.options_sound_btn = self._button(
+            wrap, "🔕 소리 OFF", self.toggle_chat_sound, font_size=10, pad=6)
+        self.options_sound_btn.grid(row=row, column=0, sticky="ew",
+                                    pady=(0, 6))
+        row += 1
+        sound_row = tk.Frame(wrap, bg=self.c["bg"])
+        sound_row.grid(row=row, column=0, sticky="ew")
+        row += 1
+        sound_row.columnconfigure(1, weight=1)
+        tk.Label(sound_row, text="알림음", bg=self.c["bg"], fg=self.c["dim"],
+                 font=(self.family, 9)).grid(
+                     row=0, column=0, sticky="w", padx=(0, 6))
+        # 알림음은 눌러서 순환하지 않고 드롭다운 목록에서 고른다.
+        # 고르면 바로 미리듣기가 나온다(소리 OFF 여도).
+        self.options_sound_var = tk.StringVar(
+            value=chat_sound_label(self.chat_sound_type))
+        self.options_sound_menu = tk.OptionMenu(
+            sound_row, self.options_sound_var,
+            *[label for _id, label in CHAT_SOUND_OPTIONS],
+            command=self._on_options_sound_selected)
+        self.options_sound_menu.configure(
+            bg=self.c["alt"], fg=self.c["text"],
+            activebackground=self.c["accent"],
+            activeforeground=self.c["bg"], relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=self.c["alt"],
+            highlightcolor=self.c["accent"], font=(self.family, 9),
+            padx=8, pady=4, cursor="hand2", anchor="w")
+        self.options_sound_menu.grid(row=0, column=1, sticky="ew", padx=2)
+        self.options_sound_preview_btn = self._button(
+            sound_row, "▶ 듣기", self.preview_chat_sound, font_size=9, pad=4)
+        self.options_sound_preview_btn.grid(row=0, column=2, padx=(2, 0))
+
+        # --- 안내 ---
+        self.hotkey_label = tk.Label(
+            wrap, text="⌨ F9", bg=self.c["bg"], fg=self.c["dim"],
+            font=(self.family, 9), anchor="w")
+        self.hotkey_label.grid(row=row, column=0, sticky="ew", pady=(14, 2))
+        row += 1
+        tk.Label(
+            wrap, text="바꾸면 바로 적용되고 저장돼. 소리가 꺼져 있어도 "
+                       "미리듣기는 돼.",
+            bg=self.c["bg"], fg=self.c["dim"], font=(self.family, 8),
+            anchor="w", justify="left", wraplength=360).grid(
+                row=row, column=0, sticky="ew")
+
+        try:
+            window.protocol("WM_DELETE_WINDOW", self.close_options_window)
+        except Exception:
+            pass
+        self._update_hotkey_label()
+        self._paint_options_buttons()
+        self._apply_opacity()
+        try:
+            window.lift()
+        except Exception:
+            pass
+        return window
+
+    def close_options_window(self) -> None:
+        window = getattr(self, "options_window", None)
+        if window is None:
+            return
+        try:
+            geometry = window.geometry()
+            if geometry:
+                self.settings["options_window_geometry"] = geometry
+                _save_settings(self.settings)
+        except Exception:
+            pass
+        self.options_window = None
+        self.theme_buttons = {}
+        self.kkamang_btn = None
+        self.opacity_label = None
+        self.opacity_scale = None
+        self.hotkey_label = None
+        self.options_topmost_check = None
+        self.options_sound_btn = None
+        self.options_sound_menu = None
+        self.options_sound_var = None
+        self.options_sound_preview_btn = None
+        try:
+            window.destroy()
+        except Exception:
+            pass
+
+    def _paint_options_buttons(self) -> None:
+        """옵션 창 버튼 표시를 현재 설정값에 맞춘다(닫혀 있으면 아무것도 안 함)."""
         for theme_id, btn in getattr(self, "theme_buttons", {}).items():
             try:
                 if theme_id == self.theme_id:
                     btn.configure(bg=self.c["accent"], fg=self.c["bg"],
-                                  highlightbackground=self.c["accent_light"])
+                                  highlightbackground=self.c["accent_light"],
+                                  activebackground=self.c["accent_light"],
+                                  activeforeground=self.c["bg"])
                 else:
                     btn.configure(bg=self.c["alt"], fg=self.c["text"],
-                                  highlightbackground=self.c["alt"])
+                                  highlightbackground=self.c["alt"],
+                                  activebackground=self.c["accent"],
+                                  activeforeground=self.c["bg"])
             except Exception:
                 pass
         btn = getattr(self, "kkamang_btn", None)
@@ -469,34 +681,54 @@ class DuelistHelperApp:
                                   activeforeground=self.c["text"])
             except Exception:
                 pass
-
-    def _make_opacity_row(self, parent) -> None:
-        row = tk.Frame(parent, bg=self.c["bg"])
-        row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
-        row.columnconfigure(1, weight=1)
-
-        tk.Label(row, text="투명도", bg=self.c["bg"], fg=self.c["dim"], font=(self.family, 9)).grid(row=0, column=0, sticky="w")
-        self.opacity_label = tk.Label(row, text=f"{self.opacity_var.get()}%", bg=self.c["bg"], fg=self.c["accent_light"],
-                                      font=(self.family, 9, "bold"), width=5, anchor="e")
-        self.opacity_label.grid(row=0, column=2, sticky="e")
-
-        scale = tk.Scale(
-            row, from_=60, to=100, orient="horizontal", variable=self.opacity_var,
-            command=self._apply_opacity, showvalue=0, bg=self.c["bg"], fg=self.c["text"],
-            troughcolor=self.c["alt"], activebackground=self.c["accent"], highlightthickness=0, bd=0,
-            sliderrelief="flat", sliderlength=18, width=10,
-        )
-        scale.grid(row=0, column=1, sticky="ew", padx=8)
-
-        self.hotkey_label = tk.Label(row, text="⌨ F9", bg=self.c["bg"], fg=self.c["dim"],
-                                     font=(self.family, 8))
-        self.hotkey_label.grid(row=0, column=3, sticky="e", padx=(6, 0))
-
-        # 업데이트 확인/적용 버튼 — 새 버전이 있으면 금색으로 바뀐다.
-        self.update_btn = self._button(
-            row, f"🔄 v{__version__}", self.on_update_click, font_size=8, pad=2)
-        self.update_btn.grid(row=0, column=4, sticky="e", padx=(6, 0))
-
+        sound_btn = getattr(self, "options_sound_btn", None)
+        if sound_btn is not None:
+            try:
+                if self.chat_sound_on:
+                    sound_btn.configure(
+                        text="🔔 소리 ON", bg=self.c["accent"],
+                        fg=self.c["bg"],
+                        highlightbackground=self.c["accent_light"],
+                        activebackground=self.c["accent_light"],
+                        activeforeground=self.c["bg"])
+                else:
+                    sound_btn.configure(
+                        text="🔕 소리 OFF", bg=self.c["alt"],
+                        fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"])
+            except Exception:
+                pass
+        sound_menu = getattr(self, "options_sound_menu", None)
+        if sound_menu is not None:
+            try:
+                var = getattr(self, "options_sound_var", None)
+                if var is not None:
+                    var.set(chat_sound_label(self.chat_sound_type))
+                sound_menu.configure(
+                    bg=self.c["alt"], fg=self.c["text"],
+                    highlightbackground=self.c["alt"],
+                    activebackground=self.c["accent"],
+                    activeforeground=self.c["bg"])
+                # 드롭다운 목록(메뉴) 색도 테마를 따라간다.
+                sound_menu["menu"].configure(
+                    bg=self.c["alt"], fg=self.c["text"],
+                    activebackground=self.c["accent"],
+                    activeforeground=self.c["bg"],
+                    font=(self.family, 9))
+            except Exception:
+                pass
+        preview_btn = getattr(self, "options_sound_preview_btn", None)
+        if preview_btn is not None:
+            try:
+                preview_btn.configure(
+                    text="▶ 듣기", bg=self.c["alt"], fg=self.c["text"],
+                    highlightbackground=self.c["alt"],
+                    activebackground=self.c["accent"],
+                    activeforeground=self.c["bg"])
+            except Exception:
+                pass
 
     # ------------------------------------------------------ 빌드 선택 접기/펼치기
     def _make_selector_bar(self, parent) -> None:
@@ -903,7 +1135,7 @@ class DuelistHelperApp:
                     window.withdraw()
             except Exception:
                 pass
-        self._paint_decor_buttons()
+        self._paint_options_buttons()
 
     # --- 까망이 분리 창 ---------------------------------------------------
     def open_kkamang_window(self):
@@ -1124,7 +1356,7 @@ class DuelistHelperApp:
     def set_theme(self, theme_id: str) -> None:
         theme_id = decor.normalize_theme(theme_id)
         if theme_id == self.theme_id:
-            self._paint_decor_buttons()
+            self._paint_options_buttons()
             return
         old = self.c
         self.theme_id = theme_id
@@ -1149,7 +1381,7 @@ class DuelistHelperApp:
         self._paint_class_buttons()
         self._paint_view_buttons()
         self._paint_eval_buttons()
-        self._paint_decor_buttons()
+        self._paint_options_buttons()
         self._paint_selector_bar()
         self._paint_chat_button()
         self.refresh_stage()
@@ -1828,10 +2060,8 @@ class DuelistHelperApp:
                 head, "◻ 미니", self.toggle_chat_window_mini, font_size=9)
             mini_btn.grid(row=0, column=5, padx=(2, 2))
             view["mini_btn"] = mini_btn
-        # 상태 줄 — 왼쪽 상태 문구, 오른쪽 새 메시지 알림음 토글.
-        # 머리 줄에 버튼을 더 얹으면 좁은 분리 창에서 닉네임 칸이 눌린다.
-        # 미니 상태에서도 연결 상태·오류는 보여야 하므로 상태 문구는 남기고
-        # 소리 토글만 숨긴다.
+        # 상태 줄 — 연결 상태·오류 문구만 남긴다.
+        # 알림음 토글·종류·미리듣기는 ⚙ 옵션으로 옮겨 중복을 없앴다.
         status_row = tk.Frame(wrap, bg=self.c["panel"])
         status_row.grid(row=2, column=0, sticky="ew", padx=8, pady=(1, 1))
         status_row.columnconfigure(0, weight=1)
@@ -1843,31 +2073,6 @@ class DuelistHelperApp:
             wraplength=300)
         status_label.grid(row=0, column=0, sticky="ew", padx=2)
         view["status_label"] = status_label
-        sound_btn = self._button(
-            status_row, "🔕 소리 OFF", self.toggle_chat_sound, font_size=8)
-        sound_btn.grid(row=0, column=1, padx=(4, 2))
-        view["sound_btn"] = sound_btn
-
-        # 알림음 고르기 줄 — 종류 버튼을 누르면 다음 소리로 바뀌며
-        # 바로 미리듣기가 나오고, ▶ 듣기로 다시 들을 수 있다.
-        # 소리 OFF 상태에서도 미리듣기는 돼야 고를 수 있다.
-        sound_row = tk.Frame(wrap, bg=self.c["panel"])
-        sound_row.grid(row=3, column=0, sticky="ew", padx=8, pady=(1, 1))
-        sound_row.columnconfigure(1, weight=1)
-        view["sound_row"] = sound_row
-        sound_label = tk.Label(
-            sound_row, text="알림음", bg=self.c["panel"], fg=self.c["dim"],
-            font=(self.family, 8))
-        sound_label.grid(row=0, column=0, sticky="w", padx=(2, 4))
-        view["sound_label"] = sound_label
-        sound_type_btn = self._button(
-            sound_row, "♪ 기본 ▾", self.cycle_chat_sound, font_size=8)
-        sound_type_btn.grid(row=0, column=1, sticky="ew", padx=2)
-        view["sound_type_btn"] = sound_type_btn
-        sound_preview_btn = self._button(
-            sound_row, "▶ 듣기", self.preview_chat_sound, font_size=8)
-        sound_preview_btn.grid(row=0, column=2, padx=(2, 2))
-        view["sound_preview_btn"] = sound_preview_btn
 
         box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
                        highlightbackground=self.c["border"])
@@ -1881,7 +2086,7 @@ class DuelistHelperApp:
         text.configure(state="disabled")
 
         bottom = tk.Frame(wrap, bg=self.c["panel"])
-        bottom.grid(row=4, column=0, sticky="ew", padx=8, pady=(3, 8))
+        bottom.grid(row=3, column=0, sticky="ew", padx=8, pady=(3, 8))
         bottom.columnconfigure(0, weight=1)
         view["bottom"] = bottom
         chat_input = tk.Entry(
@@ -1904,9 +2109,6 @@ class DuelistHelperApp:
             self.chat_nick_entry = nick_entry
             self.chat_connect_btn = connect_btn
             self.chat_detach_btn = window_btn
-            self.chat_sound_btn = sound_btn
-            self.chat_sound_type_btn = sound_type_btn
-            self.chat_sound_preview_btn = sound_preview_btn
             self.chat_text = text
             self.chat_input = chat_input
             self.chat_send_btn = send_btn
@@ -1940,8 +2142,8 @@ class DuelistHelperApp:
         """분리 창 화면을 미니/펼침 레이아웃으로 바꾼다.
 
         미니 상태에서도 같은 메시지 목록·입력칸·보내기·연결 버튼을
-        그대로 쓴다. 좁은 폭에서 눌리는 닉네임 칸, 탭으로 버튼,
-        소리 토글·알림음 고르기 줄만 숨기고 제목(배지)·연결·펼치기는 남긴다.
+        그대로 쓴다. 좁은 폭에서 눌리는 닉네임 칸과 탭으로 버튼만
+        숨기고 제목(배지)·연결·펼치기는 남긴다.
         """
         mini = self.chat_window_mini
         try:
@@ -1958,15 +2160,12 @@ class DuelistHelperApp:
                              padx=4 if mini else 8, pady=2)
             view["status_row"].grid(row=2, column=0, sticky="ew",
                                     padx=4 if mini else 8, pady=(1, 1))
-            view["sound_row"].grid(row=3, column=0, sticky="ew",
-                                   padx=4 if mini else 8, pady=(1, 1))
-            view["bottom"].grid(row=4, column=0, sticky="ew",
+            view["bottom"].grid(row=3, column=0, sticky="ew",
                                 padx=4 if mini else 8,
                                 pady=(3, 4) if mini else (3, 8))
         except Exception:
             pass
-        for key in ("nick_label", "nick_entry", "window_btn", "sound_btn",
-                    "sound_row"):
+        for key in ("nick_label", "nick_entry", "window_btn"):
             widget = view.get(key)
             if widget is None:
                 continue
@@ -2168,9 +2367,6 @@ class DuelistHelperApp:
         self.chat_win_expand_btn = view.get("mini_btn")
         self.chat_win_nick_entry = view["nick_entry"]
         self.chat_win_connect_btn = view["connect_btn"]
-        self.chat_win_sound_btn = view["sound_btn"]
-        self.chat_win_sound_type_btn = view["sound_type_btn"]
-        self.chat_win_sound_preview_btn = view["sound_preview_btn"]
         self.chat_win_text = view["text"]
         self.chat_win_input = view["input"]
         self.chat_win_send_btn = view["send_btn"]
@@ -2235,8 +2431,7 @@ class DuelistHelperApp:
                 (w, size) for (w, size) in self._text_widgets if w is not text]
         self._chat_mini_label = None
         for name in ("chat_win_nick_entry", "chat_win_connect_btn",
-                     "chat_win_sound_btn", "chat_win_sound_type_btn",
-                     "chat_win_sound_preview_btn", "chat_win_text",
+                     "chat_win_text",
                      "chat_win_input", "chat_win_send_btn",
                      "chat_win_mini_btn", "chat_win_mini_label",
                      "chat_win_expand_btn"):
@@ -2368,12 +2563,14 @@ class DuelistHelperApp:
         self.settings["chat_sound"] = self.chat_sound_on
         _save_settings(self.settings)
         self._paint_chat_button()
-        self._set_chat_status(
+        message = (
             f"🔔 새 메시지 알림음 켰어 ({chat_sound_label(self.chat_sound_type)})"
             if self.chat_sound_on else "🔕 새 메시지 알림음 껐어")
+        self._set_chat_status(message)
+        self._set_status(message)
 
     def set_chat_sound_type(self, sound_id, *, preview=False) -> str:
-        """알림음 종류를 바꾸고 설정에 저장한다. 양쪽 창 버튼도 같이 갱신."""
+        """알림음 종류를 바꾸고 설정에 저장한다. 옵션 드롭다운도 같이 갱신."""
         self.chat_sound_type = normalize_chat_sound(sound_id)
         self.settings["chat_sound_type"] = self.chat_sound_type
         _save_settings(self.settings)
@@ -2382,10 +2579,11 @@ class DuelistHelperApp:
             self.preview_chat_sound()
         return self.chat_sound_type
 
-    def cycle_chat_sound(self) -> None:
-        """종류 버튼 — 다음 알림음으로 바꾸고 바로 들려준다."""
-        self.set_chat_sound_type(
-            next_chat_sound(self.chat_sound_type), preview=True)
+    def _on_options_sound_selected(self, label) -> None:
+        """옵션 드롭다운에서 알림음을 고르면 바꾸고 바로 들려준다."""
+        sound_id = {name: sid for sid, name in CHAT_SOUND_OPTIONS}.get(
+            label, normalize_chat_sound(label))
+        self.set_chat_sound_type(sound_id, preview=True)
 
     def preview_chat_sound(self) -> None:
         """지금 고른 알림음을 한 번 들려준다.
@@ -2395,9 +2593,11 @@ class DuelistHelperApp:
         """
         self._last_chat_sound_at = time.monotonic()
         _play_notification_sound(self.root, self.chat_sound_type)
-        self._set_chat_status(
+        message = (
             f"♪ 알림음: {chat_sound_label(self.chat_sound_type)}"
             + ("" if self.chat_sound_on else " (소리 OFF — 미리듣기만)"))
+        self._set_chat_status(message)
+        self._set_status(message)
 
     def _play_chat_sound(self) -> None:
         """알림음이 켜져 있을 때만 윈도우 기본 알림음을 낸다.
@@ -2432,47 +2632,9 @@ class DuelistHelperApp:
                                       activeforeground=self.c["bg"])
                 except Exception:
                     pass
-            sound_btn = view.get("sound_btn")
-            if sound_btn is not None:
-                try:
-                    if self.chat_sound_on:
-                        sound_btn.configure(
-                            text="🔔 소리 ON", bg=self.c["accent"],
-                            fg=self.c["bg"],
-                            highlightbackground=self.c["accent_light"],
-                            activebackground=self.c["accent_light"],
-                            activeforeground=self.c["bg"])
-                    else:
-                        sound_btn.configure(
-                            text="🔕 소리 OFF", bg=self.c["alt"],
-                            fg=self.c["text"],
-                            highlightbackground=self.c["alt"],
-                            activebackground=self.c["accent"],
-                            activeforeground=self.c["bg"])
-                except Exception:
-                    pass
-            type_btn = view.get("sound_type_btn")
-            if type_btn is not None:
-                try:
-                    type_btn.configure(
-                        text=f"♪ {chat_sound_label(self.chat_sound_type)} ▾",
-                        bg=self.c["alt"], fg=self.c["text"],
-                        highlightbackground=self.c["alt"],
-                        activebackground=self.c["accent"],
-                        activeforeground=self.c["bg"])
-                except Exception:
-                    pass
-            preview_btn = view.get("sound_preview_btn")
-            if preview_btn is not None:
-                try:
-                    preview_btn.configure(
-                        text="▶ 듣기", bg=self.c["alt"], fg=self.c["text"],
-                        highlightbackground=self.c["alt"],
-                        activebackground=self.c["accent"],
-                        activeforeground=self.c["bg"])
-                except Exception:
-                    pass
         self._paint_chat_badges()
+        # 알림음 버튼은 옵션 창에 있다 — 소리 상태가 바뀌면 같이 맞춘다.
+        self._paint_options_buttons()
 
     def _save_chat_nickname(self) -> str:
         raw = ""
@@ -2821,8 +2983,12 @@ class DuelistHelperApp:
                                           font_size=8)
         self.mini_chat_btn.grid(row=0, column=4, padx=(2, 2), pady=4)
 
+        self.mini_options_btn = self._button(
+            self.mini_bar, "⚙", self.open_options_window, font_size=8)
+        self.mini_options_btn.grid(row=0, column=5, padx=(2, 2), pady=4)
+
         expand = self._button(self.mini_bar, "▣ 펼치기", self.toggle_mini, font_size=8)
-        expand.grid(row=0, column=5, padx=(2, 8), pady=4)
+        expand.grid(row=0, column=6, padx=(2, 8), pady=4)
         self._paint_chat_button()
 
     def _update_mini_label(self) -> None:
@@ -2869,24 +3035,49 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 상태/설정
     def _apply_topmost(self, *_args) -> None:
         on = bool(self.topmost_var.get())
-        try:
-            self.root.attributes("-topmost", on)
-        except tk.TclError:
-            pass
+        # 메인 창과 분리 대화·옵션 창이 같이 따라간다.
+        # 까망이 분리 창은 설정과 상관없이 항상 위에 떠 있는다.
+        for window in (self.root, getattr(self, "chat_window", None),
+                       getattr(self, "options_window", None)):
+            if window is None:
+                continue
+            try:
+                window.attributes("-topmost", on)
+            except Exception:
+                pass
+
+    def _on_topmost_toggle(self) -> None:
+        """옵션의 항상 위 체크 — 즉시 반영하고 바로 저장한다."""
+        self._apply_topmost()
+        self.settings["topmost"] = bool(self.topmost_var.get())
+        _save_settings(self.settings)
+        self._set_status("📌 항상 위 켰어" if self.topmost_var.get()
+                         else "📌 항상 위 껐어")
 
     def _apply_opacity(self, *_args) -> None:
         value = int(self.opacity_var.get())
-        self.opacity_label.configure(text=f"{value}%")
-        try:
-            self.root.attributes("-alpha", max(0.35, value / 100.0))
-        except tk.TclError:
-            pass
-        window = getattr(self, "kkamang_window", None)
-        if window is not None:
+        label = getattr(self, "opacity_label", None)
+        if label is not None:
             try:
-                window.attributes("-alpha", max(0.35, value / 100.0))
+                label.configure(text=f"{value}%")
             except Exception:
                 pass
+        alpha = max(0.35, value / 100.0)
+        for window in (self.root, getattr(self, "kkamang_window", None),
+                       getattr(self, "chat_window", None),
+                       getattr(self, "options_window", None)):
+            if window is None:
+                continue
+            try:
+                window.attributes("-alpha", alpha)
+            except Exception:
+                pass
+
+    def _on_opacity_change(self, *_args) -> None:
+        """옵션의 투명도 슬라이더 — 즉시 반영하고 바로 저장한다."""
+        self._apply_opacity()
+        self.settings["opacity"] = int(self.opacity_var.get())
+        _save_settings(self.settings)
 
     def _set_status(self, message: str) -> None:
         self.status_var.set(message)
@@ -3337,6 +3528,7 @@ class DuelistHelperApp:
         # 분리 창 위치/크기를 저장하고 같이 닫는다(_closing 이라 탭 전환 없음).
         self.close_chat_window()
         self.close_kkamang_window()
+        self.close_options_window()
         for job in (self._poll_job, self._hotkey_job, self._chat_poll_job):
             try:
                 if job is not None:

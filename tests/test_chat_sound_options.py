@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""💬 대화 알림음 고르기 테스트 — 종류 순환·미리듣기·설정 저장·공유."""
+"""💬 대화 알림음 고르기 테스트 — ⚙ 옵션에서 드롭다운 고르기·미리듣기·설정 저장."""
 
 import os
 import sys
@@ -20,6 +20,7 @@ class ChatSoundOptionsTest(FakeTkUiTest):
         self.ui._play_notification_sound = (
             lambda root=None, sound_id="default":
             self.sound_calls.append((root, sound_id)) or True)
+        self.app.open_options_window()
 
     def tearDown(self):
         self.ui._play_notification_sound = self._orig_sound
@@ -43,37 +44,29 @@ class ChatSoundOptionsTest(FakeTkUiTest):
                 self.assertTrue(37 <= frequency <= 32767, sound_id)
                 self.assertGreater(duration, 0, sound_id)
 
-    def test_normalize_and_cycle_helpers(self):
+    def test_normalize_and_label_helpers(self):
         self.assertEqual(self.ui.normalize_chat_sound("chime"), "chime")
         self.assertEqual(self.ui.normalize_chat_sound("없는소리"), "default")
         self.assertEqual(self.ui.normalize_chat_sound(None), "default")
         self.assertEqual(self.ui.chat_sound_label("bell"), "종소리")
         self.assertEqual(self.ui.chat_sound_label("???"), "기본")
-        seen = []
-        current = "default"
-        for _ in range(len(self.ui.CHAT_SOUND_IDS)):
-            current = self.ui.next_chat_sound(current)
-            seen.append(current)
-        # 한 바퀴 돌면 제자리로 돌아온다.
-        self.assertEqual(seen[-1], "default")
-        self.assertEqual(len(set(seen)), len(seen))
 
     # --- 고르기·미리듣기 -------------------------------------------------------
-    def test_cycle_button_changes_saves_and_previews(self):
+    def test_dropdown_select_changes_saves_and_previews(self):
         self.assertEqual(self.app.chat_sound_type, "default")
-        self.assertEqual(self.app.chat_sound_type_btn.options["text"],
-                         "♪ 기본 ▾")
-        expected = [("pop", "♪ 팝 ▾"), ("bell", "♪ 종소리 ▾"),
-                    ("chime", "♪ 차임 ▾"), ("melody", "♪ 멜로디 ▾"),
-                    ("default", "♪ 기본 ▾")]
-        for sound_id, text in expected:
-            self.app.chat_sound_type_btn.invoke()
+        # 순환 버튼이 아니라 드롭다운 목록에서 고른다.
+        self.assertEqual(self.app.options_sound_menu.values,
+                         ["기본", "팝", "종소리", "차임", "멜로디"])
+        self.assertEqual(self.app.options_sound_var.get(), "기본")
+        expected = [("melody", "멜로디"), ("pop", "팝"), ("bell", "종소리"),
+                    ("chime", "차임"), ("default", "기본")]
+        for sound_id, label in expected:
+            self.app.options_sound_menu.select(label)
             self.assertEqual(self.app.chat_sound_type, sound_id)
-            self.assertEqual(self.app.chat_sound_type_btn.options["text"],
-                             text)
+            self.assertEqual(self.app.options_sound_var.get(), label)
             self.assertEqual(self.settings_file()["chat_sound_type"],
                              sound_id)
-            # 바꿀 때마다 바로 미리듣기가 나온다.
+            # 고를 때마다 바로 미리듣기가 나온다.
             self.assertEqual(self.sound_calls[-1][1], sound_id)
         self.assertEqual(len(self.sound_calls), len(expected))
 
@@ -81,7 +74,7 @@ class ChatSoundOptionsTest(FakeTkUiTest):
         self.assertFalse(self.app.chat_sound_on)
         self.app.set_chat_sound_type("chime")
         self.assertEqual(self.sound_calls, [])  # 고르기만으론 안 울린다
-        self.app.chat_sound_preview_btn.invoke()
+        self.app.options_sound_preview_btn.invoke()
         self.assertEqual([c[1] for c in self.sound_calls], ["chime"])
         # 미리듣기가 토글을 켜 버리지는 않는다.
         self.assertFalse(self.app.chat_sound_on)
@@ -100,51 +93,45 @@ class ChatSoundOptionsTest(FakeTkUiTest):
         self.write_settings({"chat_sound": True, "chat_sound_type": "bell"})
         app = self.ui.DuelistHelperApp(self.ui.tk.Tk())
         try:
+            app.open_options_window()
             self.assertEqual(app.chat_sound_type, "bell")
-            self.assertEqual(app.chat_sound_type_btn.options["text"],
-                             "♪ 종소리 ▾")
+            self.assertEqual(app.options_sound_var.get(), "종소리")
         finally:
             app.on_close()
         self.write_settings({"chat_sound_type": "망가진값"})
         app = self.ui.DuelistHelperApp(self.ui.tk.Tk())
         try:
+            app.open_options_window()
             self.assertEqual(app.chat_sound_type, "default")
-            self.assertEqual(app.chat_sound_type_btn.options["text"],
-                             "♪ 기본 ▾")
+            self.assertEqual(app.options_sound_var.get(), "기본")
         finally:
             app.on_close()
 
-    def test_detached_window_shares_choice_and_preview(self):
+    def test_detached_window_uses_options_choice_and_preview(self):
+        # 분리 대화창에는 알림음 버튼이 없고, 옵션에서 고른 소리를 쓴다.
         self.app.open_chat_window()
-        self.assertEqual(self.app.chat_win_sound_type_btn.options["text"],
-                         "♪ 기본 ▾")
-        # 분리 창에서 고르면 메인 탭 버튼도 같이 바뀐다.
-        self.app.chat_win_sound_type_btn.invoke()
+        self.assertNotIn("sound_type_btn", self.app._chat_detached_view)
+        self.assertEqual(self.app.options_sound_var.get(), "기본")
+        self.app.options_sound_menu.select("팝")
         self.assertEqual(self.app.chat_sound_type, "pop")
-        self.assertEqual(self.app.chat_sound_type_btn.options["text"],
-                         "♪ 팝 ▾")
-        self.assertEqual(self.app.chat_win_sound_type_btn.options["text"],
-                         "♪ 팝 ▾")
+        self.assertEqual(self.app.options_sound_var.get(), "팝")
         self.assertEqual(self.settings_file()["chat_sound_type"], "pop")
-        # 분리 창 미리듣기도 같은 소리를 낸다.
         self.sound_calls.clear()
-        self.app.chat_win_sound_preview_btn.invoke()
+        self.app.options_sound_preview_btn.invoke()
         self.assertEqual([c[1] for c in self.sound_calls], ["pop"])
-        # 메인에서 바꿔도 분리 창이 따라간다.
-        self.app.chat_sound_type_btn.invoke()
-        self.assertEqual(self.app.chat_win_sound_type_btn.options["text"],
-                         "♪ 종소리 ▾")
 
-    def test_mini_hides_sound_row_and_expand_restores(self):
+    def test_mini_chat_has_no_sound_row_but_options_still_work(self):
         self.app.open_chat_window()
         view = self.app._chat_detached_view
-        self.assertTrue(view["sound_row"]._mapped)
+        self.assertNotIn("sound_row", view)
         self.app.toggle_chat_window_mini()
-        self.assertFalse(view["sound_row"]._mapped)
+        self.assertTrue(self.app.chat_window_mini)
+        self.assertNotIn("sound_row", view)
+        # 미니 채팅 중에도 옵션에서 알림음을 바꿀 수 있다.
+        self.app.options_sound_menu.select("팝")
+        self.assertEqual(self.app.chat_sound_type, "pop")
         self.app.toggle_chat_window_mini()
-        self.assertTrue(view["sound_row"]._mapped)
-        self.assertEqual(self.app.chat_win_sound_type_btn.options["text"],
-                         "♪ 기본 ▾")
+        self.assertEqual(self.app.options_sound_var.get(), "팝")
 
     # --- 테마 가시성 ------------------------------------------------------------
     def test_sound_controls_visible_in_all_themes(self):
@@ -158,16 +145,18 @@ class ChatSoundOptionsTest(FakeTkUiTest):
             self.assertGreaterEqual(
                 decor.contrast_ratio(colors["dim"], colors["panel"]), 4.5,
                 theme_id)
-        # 흰색 테마로 바꿔도 버튼 색이 팔레트를 따라간다.
-        self.app.open_chat_window()
+        # 흰색 테마로 바꿔도 옵션 버튼 색이 팔레트를 따라간다.
         self.app.set_theme("white")
         white = decor.theme_colors("white")
-        for btn in (self.app.chat_sound_type_btn,
-                    self.app.chat_sound_preview_btn,
-                    self.app.chat_win_sound_type_btn,
-                    self.app.chat_win_sound_preview_btn):
+        for btn in (self.app.options_sound_btn,
+                    self.app.options_sound_menu,
+                    self.app.options_sound_preview_btn):
             self.assertEqual(btn.options["bg"], white["alt"])
             self.assertEqual(btn.options["fg"], white["text"])
+        # 드롭다운 목록 색도 흰색 테마를 따라간다.
+        menu = self.app.options_sound_menu["menu"]
+        self.assertEqual(menu.options["bg"], white["alt"])
+        self.assertEqual(menu.options["fg"], white["text"])
 
 
 if __name__ == "__main__":

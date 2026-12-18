@@ -13,6 +13,10 @@ from poe2_helper import decor  # noqa: E402
 
 
 class KkamangUiTest(FakeTkUiTest):
+    def setUp(self):
+        super().setUp()
+        self.app.open_options_window()
+
     def test_kkamang_on_by_default_and_toggle_hides_strip(self):
         self.assertTrue(self.app.kkamang_on)
         self.assertTrue(self.app.kkamang_strip.winfo_ismapped())
@@ -51,6 +55,10 @@ class KkamangUiTest(FakeTkUiTest):
 
 
 class ThemeUiTest(FakeTkUiTest):
+    def setUp(self):
+        super().setUp()
+        self.app.open_options_window()
+
     def test_default_theme_is_dark(self):
         self.assertEqual(self.app.theme_id, "dark")
         self.assertEqual(self.app.full.options["bg"],
@@ -101,6 +109,10 @@ class ThemeUiTest(FakeTkUiTest):
 
 
 class WhiteThemeUiTest(FakeTkUiTest):
+    def setUp(self):
+        super().setUp()
+        self.app.open_options_window()
+
     def test_white_theme_button_exists(self):
         self.assertIn("white", self.app.theme_buttons)
 

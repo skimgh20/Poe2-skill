@@ -250,11 +250,13 @@ class UiSmokeTest(unittest.TestCase):
             app2.on_close()
 
     def test_topmost_and_opacity(self):
-        self.app.topmost_var.set(False)
-        self.app._apply_topmost()
-        self.app.opacity_var.set(75)
-        self.app._apply_opacity()
+        self.app.open_options_window()
+        self.app.options_topmost_check.invoke()
+        self.assertFalse(self.app.topmost_var.get())
+        self.assertFalse(self.app.settings["topmost"])
+        self.app.opacity_scale.set(75)
         self.assertEqual(self.app.opacity_label.options["text"], "75%")
+        self.assertEqual(self.app.settings["opacity"], 75)
 
 
 if __name__ == "__main__":

@@ -164,20 +164,21 @@ class ChatNotifyTest(FakeTkUiTest):
 
     # --- 알림음 ---------------------------------------------------------------
     def test_sound_default_off_and_toggle_saves(self):
+        self.app.open_options_window()
         self.assertFalse(self.app.chat_sound_on)
-        self.assertEqual(self.app.chat_sound_btn.options["text"],
+        self.assertEqual(self.app.options_sound_btn.options["text"],
                          "🔕 소리 OFF")
         self.app.set_view("build")
         self._incoming("조용히", "s1")
         self.assertEqual(self.sound_calls, [])  # 기본 꺼짐이라 소리 없음
 
-        self.app.chat_sound_btn.invoke()
+        self.app.options_sound_btn.invoke()
         self.assertTrue(self.app.chat_sound_on)
-        self.assertEqual(self.app.chat_sound_btn.options["text"],
+        self.assertEqual(self.app.options_sound_btn.options["text"],
                          "🔔 소리 ON")
         self.assertTrue(self.settings_file()["chat_sound"])
 
-        self.app.chat_sound_btn.invoke()
+        self.app.options_sound_btn.invoke()
         self.assertFalse(self.app.chat_sound_on)
         self.assertFalse(self.settings_file()["chat_sound"])
 
@@ -205,15 +206,15 @@ class ChatNotifyTest(FakeTkUiTest):
         app = self.ui.DuelistHelperApp(self.ui.tk.Tk())
         try:
             self.assertTrue(app.chat_sound_on)
-            self.assertEqual(app.chat_sound_btn.options["text"],
+            app.open_options_window()
+            self.assertEqual(app.options_sound_btn.options["text"],
                              "🔔 소리 ON")
-            # 분리 창 토글도 같은 상태를 공유한다.
+            # 분리 대화창을 열어도 소리 설정은 옵션 한곳에서만 바꾼다.
             app.open_chat_window()
-            self.assertEqual(app.chat_win_sound_btn.options["text"],
-                             "🔔 소리 ON")
-            app.chat_win_sound_btn.invoke()
+            self.assertNotIn("sound_btn", app._chat_detached_view)
+            app.options_sound_btn.invoke()
             self.assertFalse(app.chat_sound_on)
-            self.assertEqual(app.chat_sound_btn.options["text"],
+            self.assertEqual(app.options_sound_btn.options["text"],
                              "🔕 소리 OFF")
             self.assertFalse(self.settings_file()["chat_sound"])
         finally:
@@ -241,7 +242,8 @@ class ChatNotifyTest(FakeTkUiTest):
         self.assertEqual(tab.options["fg"], white["bg"])
         self.assertEqual(self.app.mini_chat_btn.options["bg"],
                          white["accent"])
-        self.assertEqual(self.app.chat_sound_btn.options["bg"],
+        self.app.open_options_window()
+        self.assertEqual(self.app.options_sound_btn.options["bg"],
                          white["alt"])
 
 

@@ -301,7 +301,17 @@ class Button(_Widget):
 
 
 class Checkbutton(_Widget):
-    pass
+    def invoke(self):
+        # 실제 Tk 처럼 변수 값을 뒤집고 command 를 부른다.
+        var = self.options.get("variable")
+        if var is not None:
+            try:
+                var.set(not var.get())
+            except Exception:
+                pass
+        cb = self.options.get("command")
+        if cb:
+            cb()
 
 
 class Radiobutton(_Widget):
@@ -316,6 +326,10 @@ class Scale(_Widget):
         var = self.options.get("variable")
         if var is not None:
             var.set(value)
+        # 실제 Tk 의 Scale.set 은 command 도 부른다(문자열 값으로).
+        cb = self.options.get("command")
+        if cb:
+            cb(str(value))
 
 
 class Scrollbar(_Widget):
@@ -416,6 +430,32 @@ class Listbox(_Widget):
     def curselection(self): return ()
 
 
+class Menu(_Widget):
+    pass
+
+
+class OptionMenu(_Widget):
+    """드롭다운 스텁 — 변수·선택지·command 를 기록한다."""
+
+    def __init__(self, master=None, variable=None, *values, **kw):
+        super().__init__(master, **kw)
+        self.variable = variable
+        self.values = list(values)
+        self._menu = Menu(master)
+        self.options["menu"] = self._menu
+
+    def __getitem__(self, key):
+        return self.options[key]
+
+    def select(self, value):
+        """실제 드롭다운에서 항목을 고른 것처럼 변수 설정 + command 호출."""
+        if self.variable is not None:
+            self.variable.set(value)
+        cb = self.options.get("command")
+        if cb:
+            cb(value)
+
+
 class font:
     @staticmethod
     def families(root=None):
@@ -430,7 +470,8 @@ def build_module():
     """가짜 tkinter 모듈을 만들어 돌려준다."""
     mod = types.ModuleType("tkinter")
     for obj in (Tk, Toplevel, Frame, LabelFrame, Label, Button, Checkbutton, Radiobutton,
-                Scale, Scrollbar, Text, Canvas, Listbox, Entry, StringVar, IntVar, BooleanVar, TclError):
+                Scale, Scrollbar, Text, Canvas, Listbox, Entry, Menu, OptionMenu,
+                StringVar, IntVar, BooleanVar, TclError):
         setattr(mod, obj.__name__, obj)
     font_mod = types.ModuleType("tkinter.font")
     font_mod.families = font.families

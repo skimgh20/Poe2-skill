@@ -40,11 +40,13 @@ class ChatWindowMiniTest(FakeTkUiTest):
         self.assertEqual(self.app.chat_win_mini_label.options["text"], "💬 대화")
         self.assertEqual(
             self.app.chat_win_expand_btn.options["text"], "▣ 펼치기")
-        # 좁은 폭에서 눌리는 닉네임·탭으로·소리만 숨긴다.
+        # 좁은 폭에서 눌리는 닉네임·탭으로만 숨긴다.
+        # 알림음 설정은 ⚙ 옵션으로 옮겨 대화 화면에 없다.
         self.assertFalse(self.app.chat_win_nick_entry._mapped)
         self.assertFalse(view["nick_label"]._mapped)
         self.assertFalse(view["window_btn"]._mapped)
-        self.assertFalse(self.app.chat_win_sound_btn._mapped)
+        self.assertNotIn("sound_btn", view)
+        self.assertNotIn("sound_row", view)
         # 네모에 가까운 미니 크기로 줄고 위치는 그대로다.
         self.assertEqual(window.geometry(), "280x340+11+22")
         self.assertEqual(window._minsize, (280, 340))
@@ -57,7 +59,6 @@ class ChatWindowMiniTest(FakeTkUiTest):
         self.assertTrue(self.app.chat_win_nick_entry._mapped)
         self.assertTrue(view["nick_label"]._mapped)
         self.assertTrue(view["window_btn"]._mapped)
-        self.assertTrue(self.app.chat_win_sound_btn._mapped)
         self.assertEqual(self.app.chat_win_mini_btn.options["text"], "◻ 미니")
         # 원래 크기로 돌아오고 크기 조절도 다시 풀린다.
         self.assertEqual(window.geometry(), "430x570+11+22")
