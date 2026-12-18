@@ -20,7 +20,8 @@ class ChatNotifyTest(FakeTkUiTest):
         self.sound_calls = []
         self._orig_sound = self.ui._play_notification_sound
         self.ui._play_notification_sound = (
-            lambda root=None: self.sound_calls.append(root) or True)
+            lambda root=None, sound_id="default":
+            self.sound_calls.append((root, sound_id)) or True)
 
     def tearDown(self):
         self.ui._play_notification_sound = self._orig_sound

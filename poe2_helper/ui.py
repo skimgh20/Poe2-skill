@@ -11,7 +11,8 @@
   🪟 창 분리나 미니 모드의 💬 버튼으로 별도 창으로 떼어낼 수 있고,
   메인 창을 미니로 줄여도 분리 창은 그대로 남는다(연결·메시지 공유).
   안 보고 있을 때 새 메시지가 오면 대화 탭·미니 💬 버튼에 안 읽은
-  개수 배지가 붙고, 켜 두면 윈도우 기본 알림음도 난다(기본 꺼짐).
+  개수 배지가 붙고, 켜 두면 고른 알림음(기본/팝/종소리/차임/멜로디,
+  미리듣기 가능)도 난다(기본 꺼짐, 외부 파일 없이 winsound 사용).
 * 빌드 화면: 직업 선택 → 빌드 선택 → 액트 탭(4구간) → 스킬·패시브·장비 패널
   빌드를 정한 뒤에는 선택 영역을 접어(▲ 선택 접기) 가이드만 크게 볼 수 있고,
   접힌 상태에서는 선택한 직업·빌드·액트 구간이 한 줄 요약으로 남는다.
@@ -122,15 +123,62 @@ def _save_settings(settings: dict) -> None:
         pass
 
 
-def _play_notification_sound(root=None) -> bool:
-    """윈도우 기본 알림음을 낸다. 외부 파일 없이 winsound 표준 라이브러리만.
+# 대화 알림음 종류 — 외부 파일 없이 winsound 로만 낸다.
+# "기본"은 윈도우 시스템 알림음(MessageBeep), 나머지는 짧은 음 조합(Beep)이다.
+CHAT_SOUND_OPTIONS = (
+    ("default", "기본"),
+    ("pop", "팝"),
+    ("bell", "종소리"),
+    ("chime", "차임"),
+    ("melody", "멜로디"),
+)
+CHAT_SOUND_IDS = tuple(sound_id for sound_id, _label in CHAT_SOUND_OPTIONS)
+# (주파수 Hz, 길이 ms) — 전부 0.6초 안에 끝나는 짧은 알림으로 둔다.
+CHAT_SOUND_TONES = {
+    "pop": ((880, 90),),
+    "bell": ((1568, 180), (1175, 240)),
+    "chime": ((1047, 110), (1319, 110), (1568, 180)),
+    "melody": ((784, 120), (988, 120), (1175, 160), (988, 140)),
+}
+
+
+def normalize_chat_sound(sound_id) -> str:
+    """설정에 저장된 알림음 id를 검증한다. 모르는 값이면 기본음으로."""
+    return sound_id if sound_id in CHAT_SOUND_IDS else "default"
+
+
+def chat_sound_label(sound_id) -> str:
+    sound_id = normalize_chat_sound(sound_id)
+    return dict(CHAT_SOUND_OPTIONS)[sound_id]
+
+
+def next_chat_sound(sound_id) -> str:
+    """선택 버튼을 누를 때마다 다음 알림음으로 순환한다."""
+    sound_id = normalize_chat_sound(sound_id)
+    index = CHAT_SOUND_IDS.index(sound_id)
+    return CHAT_SOUND_IDS[(index + 1) % len(CHAT_SOUND_IDS)]
+
+
+def _play_notification_sound(root=None, sound_id="default") -> bool:
+    """고른 알림음을 낸다. 외부 파일 없이 winsound 표준 라이브러리만.
 
     윈도우가 아니거나 소리를 못 내면 Tk 종소리(root.bell)로 대신하고,
     그것도 안 되면 조용히 False — 알림 실패로 앱이 죽으면 안 된다.
+    음 조합(Beep)은 길이가 있는 동안 멈추므로 백그라운드 스레드에서 낸다.
     """
+    sound_id = normalize_chat_sound(sound_id)
     try:
         import winsound  # 윈도우 전용 표준 라이브러리
-        winsound.MessageBeep(getattr(winsound, "MB_ICONASTERISK", 0))
+        if sound_id == "default":
+            winsound.MessageBeep(getattr(winsound, "MB_ICONASTERISK", 0))
+        else:
+            tones = CHAT_SOUND_TONES[sound_id]
+
+            def _play_tones():
+                for frequency, duration in tones:
+                    winsound.Beep(frequency, duration)
+
+            threading.Thread(target=_play_tones, daemon=True).start()
         return True
     except Exception:
         pass
@@ -235,7 +283,10 @@ class DuelistHelperApp:
         self.chat_unread = 0
         self._chat_detached_focused = False
         # 알림음 토글 — 기본 꺼짐, 설정에 저장된다.
+        # 종류(기본/팝/종소리/차임/멜로디)도 따로 저장돼 유지된다.
         self.chat_sound_on = bool(self.settings.get("chat_sound", False))
+        self.chat_sound_type = normalize_chat_sound(
+            self.settings.get("chat_sound_type"))
         self._chat_connected_at = 0.0
         self._last_chat_sound_at = 0.0
         self.chat_nick_var = None
@@ -1797,6 +1848,27 @@ class DuelistHelperApp:
         sound_btn.grid(row=0, column=1, padx=(4, 2))
         view["sound_btn"] = sound_btn
 
+        # 알림음 고르기 줄 — 종류 버튼을 누르면 다음 소리로 바뀌며
+        # 바로 미리듣기가 나오고, ▶ 듣기로 다시 들을 수 있다.
+        # 소리 OFF 상태에서도 미리듣기는 돼야 고를 수 있다.
+        sound_row = tk.Frame(wrap, bg=self.c["panel"])
+        sound_row.grid(row=3, column=0, sticky="ew", padx=8, pady=(1, 1))
+        sound_row.columnconfigure(1, weight=1)
+        view["sound_row"] = sound_row
+        sound_label = tk.Label(
+            sound_row, text="알림음", bg=self.c["panel"], fg=self.c["dim"],
+            font=(self.family, 8))
+        sound_label.grid(row=0, column=0, sticky="w", padx=(2, 4))
+        view["sound_label"] = sound_label
+        sound_type_btn = self._button(
+            sound_row, "♪ 기본 ▾", self.cycle_chat_sound, font_size=8)
+        sound_type_btn.grid(row=0, column=1, sticky="ew", padx=2)
+        view["sound_type_btn"] = sound_type_btn
+        sound_preview_btn = self._button(
+            sound_row, "▶ 듣기", self.preview_chat_sound, font_size=8)
+        sound_preview_btn.grid(row=0, column=2, padx=(2, 2))
+        view["sound_preview_btn"] = sound_preview_btn
+
         box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
                        highlightbackground=self.c["border"])
         box.grid(row=1, column=0, sticky="nsew", padx=8, pady=2)
@@ -1809,7 +1881,7 @@ class DuelistHelperApp:
         text.configure(state="disabled")
 
         bottom = tk.Frame(wrap, bg=self.c["panel"])
-        bottom.grid(row=3, column=0, sticky="ew", padx=8, pady=(3, 8))
+        bottom.grid(row=4, column=0, sticky="ew", padx=8, pady=(3, 8))
         bottom.columnconfigure(0, weight=1)
         view["bottom"] = bottom
         chat_input = tk.Entry(
@@ -1833,6 +1905,8 @@ class DuelistHelperApp:
             self.chat_connect_btn = connect_btn
             self.chat_detach_btn = window_btn
             self.chat_sound_btn = sound_btn
+            self.chat_sound_type_btn = sound_type_btn
+            self.chat_sound_preview_btn = sound_preview_btn
             self.chat_text = text
             self.chat_input = chat_input
             self.chat_send_btn = send_btn
@@ -1867,7 +1941,7 @@ class DuelistHelperApp:
 
         미니 상태에서도 같은 메시지 목록·입력칸·보내기·연결 버튼을
         그대로 쓴다. 좁은 폭에서 눌리는 닉네임 칸, 탭으로 버튼,
-        소리 토글만 숨기고 제목(배지)·연결·펼치기는 남긴다.
+        소리 토글·알림음 고르기 줄만 숨기고 제목(배지)·연결·펼치기는 남긴다.
         """
         mini = self.chat_window_mini
         try:
@@ -1884,12 +1958,15 @@ class DuelistHelperApp:
                              padx=4 if mini else 8, pady=2)
             view["status_row"].grid(row=2, column=0, sticky="ew",
                                     padx=4 if mini else 8, pady=(1, 1))
-            view["bottom"].grid(row=3, column=0, sticky="ew",
+            view["sound_row"].grid(row=3, column=0, sticky="ew",
+                                   padx=4 if mini else 8, pady=(1, 1))
+            view["bottom"].grid(row=4, column=0, sticky="ew",
                                 padx=4 if mini else 8,
                                 pady=(3, 4) if mini else (3, 8))
         except Exception:
             pass
-        for key in ("nick_label", "nick_entry", "window_btn", "sound_btn"):
+        for key in ("nick_label", "nick_entry", "window_btn", "sound_btn",
+                    "sound_row"):
             widget = view.get(key)
             if widget is None:
                 continue
@@ -2092,6 +2169,8 @@ class DuelistHelperApp:
         self.chat_win_nick_entry = view["nick_entry"]
         self.chat_win_connect_btn = view["connect_btn"]
         self.chat_win_sound_btn = view["sound_btn"]
+        self.chat_win_sound_type_btn = view["sound_type_btn"]
+        self.chat_win_sound_preview_btn = view["sound_preview_btn"]
         self.chat_win_text = view["text"]
         self.chat_win_input = view["input"]
         self.chat_win_send_btn = view["send_btn"]
@@ -2156,7 +2235,8 @@ class DuelistHelperApp:
                 (w, size) for (w, size) in self._text_widgets if w is not text]
         self._chat_mini_label = None
         for name in ("chat_win_nick_entry", "chat_win_connect_btn",
-                     "chat_win_sound_btn", "chat_win_text",
+                     "chat_win_sound_btn", "chat_win_sound_type_btn",
+                     "chat_win_sound_preview_btn", "chat_win_text",
                      "chat_win_input", "chat_win_send_btn",
                      "chat_win_mini_btn", "chat_win_mini_label",
                      "chat_win_expand_btn"):
@@ -2289,8 +2369,35 @@ class DuelistHelperApp:
         _save_settings(self.settings)
         self._paint_chat_button()
         self._set_chat_status(
-            "🔔 새 메시지 알림음 켰어" if self.chat_sound_on
-            else "🔕 새 메시지 알림음 껐어")
+            f"🔔 새 메시지 알림음 켰어 ({chat_sound_label(self.chat_sound_type)})"
+            if self.chat_sound_on else "🔕 새 메시지 알림음 껐어")
+
+    def set_chat_sound_type(self, sound_id, *, preview=False) -> str:
+        """알림음 종류를 바꾸고 설정에 저장한다. 양쪽 창 버튼도 같이 갱신."""
+        self.chat_sound_type = normalize_chat_sound(sound_id)
+        self.settings["chat_sound_type"] = self.chat_sound_type
+        _save_settings(self.settings)
+        self._paint_chat_button()
+        if preview:
+            self.preview_chat_sound()
+        return self.chat_sound_type
+
+    def cycle_chat_sound(self) -> None:
+        """종류 버튼 — 다음 알림음으로 바꾸고 바로 들려준다."""
+        self.set_chat_sound_type(
+            next_chat_sound(self.chat_sound_type), preview=True)
+
+    def preview_chat_sound(self) -> None:
+        """지금 고른 알림음을 한 번 들려준다.
+
+        소리 OFF 여도 미리듣기는 돼야 종류를 고를 수 있으므로
+        토글과 무관하게 재생한다. 토글 자체는 바꾸지 않는다.
+        """
+        self._last_chat_sound_at = time.monotonic()
+        _play_notification_sound(self.root, self.chat_sound_type)
+        self._set_chat_status(
+            f"♪ 알림음: {chat_sound_label(self.chat_sound_type)}"
+            + ("" if self.chat_sound_on else " (소리 OFF — 미리듣기만)"))
 
     def _play_chat_sound(self) -> None:
         """알림음이 켜져 있을 때만 윈도우 기본 알림음을 낸다.
@@ -2303,7 +2410,7 @@ class DuelistHelperApp:
         if now - self._last_chat_sound_at < 0.8:
             return
         self._last_chat_sound_at = now
-        _play_notification_sound(self.root)
+        _play_notification_sound(self.root, self.chat_sound_type)
 
     def _paint_chat_button(self) -> None:
         connected = self.chat_client is not None and self.chat_client.running
@@ -2342,6 +2449,27 @@ class DuelistHelperApp:
                             highlightbackground=self.c["alt"],
                             activebackground=self.c["accent"],
                             activeforeground=self.c["bg"])
+                except Exception:
+                    pass
+            type_btn = view.get("sound_type_btn")
+            if type_btn is not None:
+                try:
+                    type_btn.configure(
+                        text=f"♪ {chat_sound_label(self.chat_sound_type)} ▾",
+                        bg=self.c["alt"], fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"])
+                except Exception:
+                    pass
+            preview_btn = view.get("sound_preview_btn")
+            if preview_btn is not None:
+                try:
+                    preview_btn.configure(
+                        text="▶ 듣기", bg=self.c["alt"], fg=self.c["text"],
+                        highlightbackground=self.c["alt"],
+                        activebackground=self.c["accent"],
+                        activeforeground=self.c["bg"])
                 except Exception:
                     pass
         self._paint_chat_badges()
