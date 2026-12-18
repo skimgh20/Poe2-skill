@@ -79,7 +79,7 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("목걸이", "amulet"), ("amulet", "amulet"),
     ("반지", "ring"), ("ring", "ring"),
     # 부적(Charm)은 허리띠 슬롯에 여러 개 낀다. 탈리스만(무기)과 다르다.
-    ("부적", "charm"), ("charm", "charm"),
+    ("호신부", "charm"), ("부적", "charm"), ("charm", "charm"),
     # PoE2 플라스크는 생명력 1칸·마나 1칸이 기본이다. 유틸리티/하이브리드는
     # 다른 버전 텍스트가 들어와도 종류를 구분할 수 있게 함께 받는다.
     ("생명력 플라스크", "flask"), ("마나 플라스크", "flask"),
@@ -457,7 +457,7 @@ BASE_STAT_PATTERNS = [
     ("charm_duration", re.compile(r"^(\d+(?:\.\d+)?)\s*초\s*지속")),
     ("charm_duration", re.compile(r"^지속 시간:?\s*(\d+(?:\.\d+)?)\s*초")),
     ("charm_duration", re.compile(r"^lasts (\d+(?:\.\d+)?) seconds", re.I)),
-    ("charm_charges_kr", re.compile(r"충전\s*(\d+)\s*개\s*중\s*(\d+)\s*개\s*소모")),
+    ("charm_charges_kr", re.compile(r"충전\s*(\d+)\s*(?:개\s*)?중\s*(\d+)\s*(?:개\s*)?소모")),
     ("charm_charges_en", re.compile(r"consumes (\d+) of (\d+) charges", re.I)),
 ]
 

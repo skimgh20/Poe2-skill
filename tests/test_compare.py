@@ -115,10 +115,10 @@ def ring(name, life, fire):
 
 
 def charm(name, duration, used, extra="화염 저항 +25%"):
-    return f"""아이템 종류: 부적
+    return f"""아이템 종류: 호신부
 아이템 희귀도: 마법
 {name}
-루비 부적
+루비 호신부
 --------
 요구사항:
 레벨: 5
@@ -126,7 +126,7 @@ def charm(name, duration, used, extra="화염 저항 +25%"):
 아이템 레벨: 30
 --------
 {duration:.2f}초 지속
-사용 시 충전 40개 중 {used}개 소모
+사용 시 충전 40 중 {used} 소모
 {extra}
 """
 
