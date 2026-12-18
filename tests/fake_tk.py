@@ -128,6 +128,12 @@ class _Widget:
     def winfo_height(self):
         return 820
 
+    def winfo_x(self):
+        return getattr(self, "_x", 0)
+
+    def winfo_y(self):
+        return getattr(self, "_y", 0)
+
     def lift(self, *a):
         self._lifted = True
 
@@ -233,7 +239,17 @@ class Toplevel(_Widget):
 
     def geometry(self, value=None):
         if value is not None:
-            self._geometry = value
+            value = str(value)
+            # '+x+y' 만 오면 크기는 두고 위치만 바꾼다(실제 Tk 동작).
+            if value[:1] in "+-":
+                size = self._geometry.split("+")[0].split("-")[0]
+                self._geometry = size + value
+            else:
+                self._geometry = value
+            import re
+            match = re.search(r"([+-]\d+)([+-]\d+)$", self._geometry)
+            if match:
+                self._x, self._y = int(match.group(1)), int(match.group(2))
         return self._geometry
 
     def minsize(self, *a):

@@ -203,6 +203,15 @@ class DuelistHelperApp:
         self.theme_id = decor.normalize_theme(self.settings.get("theme"))
         self.c = decor.theme_colors(self.theme_id)
         self.kkamang_on = bool(self.settings.get("kkamang_on", True))
+        # 까망이 분리 창 — 열려 있으면 감정 칸 구석 대신 별도 작은 창에
+        # 떠 있고, 닫으면 구석으로 돌아온다. 위치는 설정에 저장된다.
+        self.kkamang_window = None
+        self.kkamang_detached = False
+        self._kkamang_text = decor.KKAMANG_IDLE
+        self._kkamang_drag = None
+        # 분리 창 큰 판정 — 메인 창이 미니여도 여기서 한눈에 본다.
+        self._kkamang_verdict_level = None
+        self._kkamang_item_text = ""
         self._text_widgets: List[Tuple[tk.Text, int]] = []
         # 채팅 — 기본 꺼짐. 연결 버튼을 눌러야만 네트워크를 쓴다.
         self.chat_client: Optional[chat.ChatClient] = None
@@ -768,63 +777,232 @@ class DuelistHelperApp:
             relief="flat", bd=0, highlightthickness=1,
             anchor="w", justify="left", wraplength=300)
         self.kkamang_bubble.pack(side="left", pady=4)
+        self.kkamang_detach_btn = self._button(
+            strip, "🪟 분리", self.open_kkamang_window, font_size=8, pad=2)
+        self.kkamang_detach_btn.pack(side="right", padx=2, pady=4)
         self._paint_kkamang_bubble()
         self._draw_kkamang()
         self._apply_kkamang_visibility()
 
     def _paint_kkamang_bubble(self) -> None:
-        bubble = getattr(self, "kkamang_bubble", None)
-        if bubble is None:
-            return
-        try:
-            bubble.configure(bg=self.c["text"], fg=self.c["bg"],
-                             highlightbackground=self.c["border"],
-                             highlightcolor=self.c["border"])
-        except Exception:
-            pass
+        for bubble in (getattr(self, "kkamang_bubble", None),
+                       getattr(self, "kkamang_win_bubble", None)):
+            if bubble is None:
+                continue
+            try:
+                bubble.configure(bg=self.c["text"], fg=self.c["bg"],
+                                 highlightbackground=self.c["border"],
+                                 highlightcolor=self.c["border"])
+            except Exception:
+                pass
 
-    def _draw_kkamang(self) -> None:
+    def _draw_kkamang(self, canvas=None, size=44) -> None:
         """검은 털복숭이 까망이를 캔버스 도형으로 그린다(외부 파일 없음)."""
-        canvas = getattr(self, "kkamang_canvas", None)
+        if canvas is None:
+            canvas = getattr(self, "kkamang_canvas", None)
         if canvas is None:
             return
         try:
             canvas.configure(bg=self.c["bg"])
             canvas.delete("all")
-            cx, cy, r = 22, 22, 15
+            s = size / 44.0
+            cx = cy = size / 2
+            r = 15 * s
             # 털 — 둘레에 작은 원을 빙 둘러 복슬복슬하게
             for i in range(18):
                 ang = 2 * math.pi * i / 18
-                x = cx + (r - 2) * math.cos(ang)
-                y = cy + (r - 2) * math.sin(ang)
-                canvas.create_oval(x - 5, y - 5, x + 5, y + 5,
+                x = cx + (r - 2 * s) * math.cos(ang)
+                y = cy + (r - 2 * s) * math.sin(ang)
+                canvas.create_oval(x - 5 * s, y - 5 * s, x + 5 * s, y + 5 * s,
                                    fill="#0A0A0C", outline="#2E2E33")
             canvas.create_oval(cx - r, cy - r, cx + r, cy + r,
                                fill="#0A0A0C", outline="#2E2E33")
             # 눈 — 흰 눈알에 검은 눈동자
-            for dx in (-6, 6):
-                canvas.create_oval(cx + dx - 4, cy - 6, cx + dx + 4, cy + 3,
+            for dx in (-6 * s, 6 * s):
+                canvas.create_oval(cx + dx - 4 * s, cy - 6 * s,
+                                   cx + dx + 4 * s, cy + 3 * s,
                                    fill="#FFFFFF", outline="")
-                canvas.create_oval(cx + dx - 2, cy - 4, cx + dx + 2, cy + 1,
+                canvas.create_oval(cx + dx - 2 * s, cy - 4 * s,
+                                   cx + dx + 2 * s, cy + 1 * s,
                                    fill="#0A0A0C", outline="")
             # 입
-            canvas.create_line(cx - 3, cy + 7, cx + 3, cy + 7,
-                               fill="#FFFFFF", width=2)
+            canvas.create_line(cx - 3 * s, cy + 7 * s, cx + 3 * s, cy + 7 * s,
+                               fill="#FFFFFF", width=max(1, round(2 * s)))
         except Exception:
             pass
 
     def _apply_kkamang_visibility(self) -> None:
         strip = getattr(self, "kkamang_strip", None)
-        if strip is None:
-            return
+        if strip is not None:
+            try:
+                # 분리 창이 열려 있으면 구석 칸은 비워 둔다(한 곳에만 뜬다).
+                if self.kkamang_on and not self.kkamang_detached:
+                    strip.grid()
+                else:
+                    strip.grid_remove()
+            except Exception:
+                pass
+        window = getattr(self, "kkamang_window", None)
+        if window is not None:
+            try:
+                if self.kkamang_on and self.kkamang_detached:
+                    window.deiconify()
+                    window.lift()
+                else:
+                    window.withdraw()
+            except Exception:
+                pass
+        self._paint_decor_buttons()
+
+    # --- 까망이 분리 창 ---------------------------------------------------
+    def open_kkamang_window(self):
+        """까망이를 별도 작은 창으로 분리한다. 이미 열려 있으면 앞으로."""
+        if not self.kkamang_on:
+            self.set_kkamang(True)
+        window = getattr(self, "kkamang_window", None)
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    self.kkamang_detached = True
+                    self._apply_kkamang_visibility()
+                    return window
+            except Exception:
+                pass
+            self.kkamang_window = None
         try:
-            if self.kkamang_on:
-                strip.grid()
-            else:
-                strip.grid_remove()
+            window = tk.Toplevel(self.root)
+        except Exception:
+            return None
+        self.kkamang_window = window
+        self.kkamang_detached = True
+        try:
+            window.title("⚫ 까망이")
+            window.configure(bg=self.c["bg"])
+            window.resizable(False, False)
         except Exception:
             pass
-        self._paint_decor_buttons()
+        geometry = self.settings.get("kkamang_window_geometry") or "340x132"
+        parts = self._geometry_parts(geometry)
+        if not parts or parts[0] < 300 or parts[1] < 110:
+            pos = parts[2] if parts else ""
+            geometry = f"340x132{pos}"
+        try:
+            window.geometry(str(geometry))
+        except Exception:
+            pass
+        # 분리 창은 메인 창 설정과 상관없이 항상 위에 떠 있는다.
+        try:
+            window.attributes("-topmost", True)
+            window.attributes(
+                "-alpha", max(0.35, int(self.opacity_var.get()) / 100.0))
+        except Exception:
+            pass
+        frame = tk.Frame(window, bg=self.c["bg"])
+        frame.pack(fill="both", expand=True, padx=6, pady=6)
+        frame.columnconfigure(1, weight=1)
+        self.kkamang_win_canvas = tk.Canvas(
+            frame, width=72, height=72, bg=self.c["bg"],
+            highlightthickness=0, bd=0, cursor="fleur")
+        self.kkamang_win_canvas.grid(row=0, column=0, rowspan=3,
+                                     padx=(2, 6), sticky="ns")
+        # 판정을 제일 크게 — 확정/임시/버림 색상 배경에 큰 글자.
+        self.kkamang_win_verdict = tk.Label(
+            frame, text="", font=(self.family, 17, "bold"),
+            padx=10, pady=4, relief="flat", bd=0, highlightthickness=1,
+            anchor="center", cursor="fleur")
+        self.kkamang_win_verdict.grid(row=0, column=1, sticky="ew")
+        self.kkamang_win_item = tk.Label(
+            frame, text="", bg=self.c["bg"], fg=self.c["soft"],
+            font=(self.family, 9), anchor="w", cursor="fleur")
+        self.kkamang_win_item.grid(row=1, column=1, sticky="ew", pady=(3, 0))
+        self.kkamang_win_bubble = tk.Label(
+            frame, text=self._kkamang_text,
+            font=(self.family, 11, "bold"), padx=10, pady=5,
+            relief="flat", bd=0, highlightthickness=1,
+            anchor="w", justify="left", wraplength=210, cursor="fleur")
+        self.kkamang_win_bubble.grid(row=2, column=1, sticky="ew",
+                                     pady=(3, 0))
+        self.kkamang_win_close_btn = self._button(
+            frame, "↩", self.close_kkamang_window, font_size=10, pad=2)
+        self.kkamang_win_close_btn.grid(row=0, column=2, padx=(4, 0),
+                                        sticky="n")
+        self._draw_kkamang(self.kkamang_win_canvas, 72)
+        self._paint_kkamang_bubble()
+        self._refresh_kkamang_verdict()
+        # 그림·판정·말풍선·빈 곳을 잡고 드래그하면 창이 따라온다.
+        for widget in (frame, self.kkamang_win_canvas,
+                       self.kkamang_win_verdict, self.kkamang_win_item,
+                       self.kkamang_win_bubble):
+            try:
+                widget.bind("<ButtonPress-1>", self._on_kkamang_drag_start)
+                widget.bind("<B1-Motion>", self._on_kkamang_drag_move)
+                widget.bind("<ButtonRelease-1>", self._on_kkamang_drag_end)
+            except Exception:
+                pass
+        try:
+            window.protocol("WM_DELETE_WINDOW", self.close_kkamang_window)
+        except Exception:
+            pass
+        self._apply_kkamang_visibility()
+        self._set_status("⚫ 까망이 분리했어 — 끌어서 옮길 수 있어")
+        return window
+
+    def _on_kkamang_drag_start(self, event=None) -> None:
+        window = getattr(self, "kkamang_window", None)
+        if window is None or event is None:
+            return
+        try:
+            self._kkamang_drag = (event.x_root - window.winfo_x(),
+                                  event.y_root - window.winfo_y())
+        except Exception:
+            self._kkamang_drag = None
+
+    def _on_kkamang_drag_move(self, event=None) -> None:
+        window = getattr(self, "kkamang_window", None)
+        if window is None or event is None or not self._kkamang_drag:
+            return
+        dx, dy = self._kkamang_drag
+        try:
+            window.geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
+        except Exception:
+            pass
+
+    def _on_kkamang_drag_end(self, event=None) -> None:
+        self._kkamang_drag = None
+        self._save_kkamang_window_geometry()
+
+    def _save_kkamang_window_geometry(self) -> None:
+        window = getattr(self, "kkamang_window", None)
+        if window is None:
+            return
+        try:
+            geometry = window.geometry()
+        except Exception:
+            return
+        # 화면에 뜨기 전 1x1 같은 값은 저장하지 않는다.
+        parts = self._geometry_parts(geometry)
+        if parts and parts[0] >= 300 and parts[1] >= 110:
+            self.settings["kkamang_window_geometry"] = geometry
+            _save_settings(self.settings)
+
+    def close_kkamang_window(self) -> None:
+        """분리 창을 닫고 감정 칸 구석으로 돌려놓는다."""
+        window = getattr(self, "kkamang_window", None)
+        self._save_kkamang_window_geometry()
+        self.kkamang_window = None
+        self.kkamang_detached = False
+        self._kkamang_drag = None
+        for name in ("kkamang_win_canvas", "kkamang_win_bubble",
+                     "kkamang_win_verdict", "kkamang_win_item",
+                     "kkamang_win_close_btn"):
+            if hasattr(self, name):
+                delattr(self, name)
+        if window is not None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+        self._apply_kkamang_visibility()
 
     def toggle_kkamang(self) -> None:
         self.set_kkamang(not self.kkamang_on)
@@ -837,15 +1015,59 @@ class DuelistHelperApp:
         self._set_status("⚫ 까망이 켰어" if self.kkamang_on
                          else "⚫ 까망이 껐어 — 말풍선이 안 떠")
 
+    def _paint_kkamang_verdict(self) -> None:
+        """분리 창의 큰 판정과 아이템 이름을 현재 상태로 칠한다."""
+        label = getattr(self, "kkamang_win_verdict", None)
+        if label is None:
+            return
+        level = self._kkamang_verdict_level
+        styles = {
+            "확정": ("🟢 확정", self.c["good"]),
+            "임시": ("🟡 임시", self.c["mid"]),
+            "버림": ("🔴 버림", self.c["bad"]),
+        }
+        text, bg = styles.get(level, ("⚫ 판정 대기", self.c["alt"]))
+        fg = self.c["bg"] if level in styles else self.c["dim"]
+        try:
+            label.configure(text=text, bg=bg, fg=fg,
+                            highlightbackground=bg, highlightcolor=bg)
+        except Exception:
+            pass
+        item_label = getattr(self, "kkamang_win_item", None)
+        if item_label is not None:
+            try:
+                item_label.configure(text=self._kkamang_item_text,
+                                     bg=self.c["bg"], fg=self.c["soft"])
+            except Exception:
+                pass
+
+    def _refresh_kkamang_verdict(self) -> None:
+        """마지막 감정 결과로 분리 창 판정을 갱신한다(메인 미니여도)."""
+        if self.last_eval is None:
+            self._kkamang_verdict_level = None
+            self._kkamang_item_text = "아이템을 Ctrl+C 하면 판정해줄게"
+        else:
+            item = self.last_eval.item
+            final = present.final_verdict(
+                self.last_eval, self._comparison_for(item))
+            self._kkamang_verdict_level = final.level
+            name = item.name or item.base or "(이름 없음)"
+            if len(name) > 26:
+                name = name[:25] + "…"
+            self._kkamang_item_text = f"{name} · {item.slot_label}"
+        self._paint_kkamang_verdict()
+
     def _kkamang_say(self, text: str) -> None:
         if not self.kkamang_on:
             return
-        bubble = getattr(self, "kkamang_bubble", None)
-        if bubble is not None:
-            try:
-                bubble.configure(text=text)
-            except Exception:
-                pass
+        self._kkamang_text = text
+        for bubble in (getattr(self, "kkamang_bubble", None),
+                       getattr(self, "kkamang_win_bubble", None)):
+            if bubble is not None:
+                try:
+                    bubble.configure(text=text)
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------ 테마
     def set_theme(self, theme_id: str) -> None:
@@ -858,6 +1080,7 @@ class DuelistHelperApp:
         self.c = decor.theme_colors(theme_id)
         # 이미 만들어진 위젯들의 색을 옛 팔레트 → 새 팔레트로 갈아입힌다.
         remap = {old[key].lower(): self.c[key] for key in old}
+        # 분리 창(대화·까망이)도 root 자식이라 같이 갈아입혀진다.
         self._repaint_widgets(self.root, remap)
         for widget, size in self._text_widgets:
             try:
@@ -865,7 +1088,11 @@ class DuelistHelperApp:
             except Exception:
                 pass
         self._draw_kkamang()
+        win_canvas = getattr(self, "kkamang_win_canvas", None)
+        if win_canvas is not None:
+            self._draw_kkamang(win_canvas, 72)
         self._paint_kkamang_bubble()
+        self._paint_kkamang_verdict()
         if self.view_mode == "tree":
             self._draw_tree()
         self._paint_class_buttons()
@@ -2486,6 +2713,8 @@ class DuelistHelperApp:
                                         fg=colors.get(final.level, self.c["text"]))
         else:
             self.mini_verdict.configure(text="")
+        # 분리 까망이 창 판정도 같은 최종 판정으로 맞춘다.
+        self._refresh_kkamang_verdict()
 
     def toggle_mini(self) -> None:
         if not self.mini:
@@ -2524,6 +2753,12 @@ class DuelistHelperApp:
             self.root.attributes("-alpha", max(0.35, value / 100.0))
         except tk.TclError:
             pass
+        window = getattr(self, "kkamang_window", None)
+        if window is not None:
+            try:
+                window.attributes("-alpha", max(0.35, value / 100.0))
+            except Exception:
+                pass
 
     def _set_status(self, message: str) -> None:
         self.status_var.set(message)
@@ -2973,6 +3208,7 @@ class DuelistHelperApp:
             self.chat_client = None
         # 분리 창 위치/크기를 저장하고 같이 닫는다(_closing 이라 탭 전환 없음).
         self.close_chat_window()
+        self.close_kkamang_window()
         for job in (self._poll_job, self._hotkey_job, self._chat_poll_job):
             try:
                 if job is not None:
