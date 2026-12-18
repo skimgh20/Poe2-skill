@@ -65,17 +65,20 @@ SLOT_LABEL = {
 
 # 아이템 종류 줄 값 → 슬롯(긴 키워드부터 검사)
 CLASS_KEYWORDS: List[Tuple[str, str]] = [
-    ("육척봉", "other_weapon"), ("quarterstaff", "other_weapon"),
+    ("육척봉", "other_weapon"), ("quarterstaves", "other_weapon"),
+    ("quarterstaff", "other_weapon"),
     ("양손 검", "weapon_2h"), ("한손 검", "weapon_1h"),
     ("two hand sword", "weapon_2h"), ("one hand sword", "weapon_1h"),
     ("two hand mace", "other_weapon"), ("one hand mace", "other_weapon"),
     ("양손 철퇴", "other_weapon"), ("한손 철퇴", "other_weapon"),
     ("양손 도끼", "other_weapon"), ("한손 도끼", "other_weapon"),
     ("방패", "shield"), ("shield", "shield"), ("targe", "shield"),
+    # 1.0 방패 분할: 거대/문양 방패는 위 "방패"로 잡히고, 타지·버클러는 따로 받는다.
+    ("타지", "shield"), ("버클러", "shield"), ("buckler", "shield"),
     ("투구", "helmet"), ("helmet", "helmet"),
     ("갑옷", "body"), ("body armour", "body"),
     ("장갑", "gloves"), ("gloves", "gloves"),
-    ("장화", "boots"), ("boots", "boots"),
+    ("장화", "boots"), ("신발", "boots"), ("boots", "boots"),
     ("목걸이", "amulet"), ("amulet", "amulet"),
     ("반지", "ring"), ("ring", "ring"),
     # 부적(Charm)은 허리띠 슬롯에 여러 개 낀다. 탈리스만(무기)과 다르다.
@@ -90,11 +93,11 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("life flask", "flask"), ("mana flask", "flask"),
     ("utility flask", "flask"), ("hybrid flask", "flask"),
     ("flasks", "flask"), ("flask", "flask"),
-    ("허리띠", "belt"), ("belt", "belt"),
+    ("허리띠", "belt"), ("벨트", "belt"), ("belt", "belt"),
     ("주얼", "jewel"), ("jewel", "jewel"),
     ("화살통", "quiver"), ("quiver", "quiver"),
     ("창", "other_weapon"), ("spear", "other_weapon"),
-    ("집중구", "focus"), ("focus", "focus"),
+    ("집중구", "focus"), ("foci", "focus"), ("focus", "focus"),
     ("셉터", "sceptre"), ("sceptre", "sceptre"), ("홀", "sceptre"),
     ("마법봉", "wand"), ("wand", "wand"),
     ("지팡이", "staff"), ("stave", "staff"), ("staff", "staff"),
@@ -102,7 +105,10 @@ CLASS_KEYWORDS: List[Tuple[str, str]] = [
     ("철퇴", "other_weapon"), ("mace", "other_weapon"),
     ("도끼", "other_weapon"), ("axe", "other_weapon"),
     ("활", "other_weapon"), ("bow", "other_weapon"),
-    ("석궁", "other_weapon"), ("crossbow", "other_weapon"),
+    ("쇠뇌", "other_weapon"), ("석궁", "other_weapon"),
+    ("crossbow", "other_weapon"),
+    ("도리깨", "other_weapon"), ("flail", "other_weapon"),
+    ("덫", "other_weapon"), ("trap", "other_weapon"),
     ("클로", "other_weapon"), ("claw", "other_weapon"),
     ("탈리스만", "other_weapon"), ("talisman", "other_weapon"),
 ]

@@ -320,6 +320,28 @@ class WitchItemParsingTest(unittest.TestCase):
         self.assertEqual(parse_item("Item Class: Sceptres\nRarity: Magic\nX\n").slot, "sceptre")
         self.assertEqual(parse_item("Item Class: Wands\nRarity: Magic\nX\n").slot, "wand")
 
+    def test_all_known_item_classes_are_recognised(self):
+        # 호신부(부적)처럼 게임 표기와 흔한 이름이 다른 종류를 전부 받는다.
+        cases = {
+            "호신부": "charm", "부적": "charm", "쇠뇌": "other_weapon",
+            "석궁": "other_weapon", "덫": "other_weapon",
+            "도리깨": "other_weapon", "버클러": "shield", "타지": "shield",
+            "거대 방패": "shield", "문양 방패": "shield",
+            "신발": "boots", "장화": "boots", "벨트": "belt",
+            "허리띠": "belt", "육척봉": "other_weapon",
+            "탈리스만": "other_weapon", "집중구": "focus",
+            "Bucklers": "shield", "Targes": "shield",
+            "Tower Shields": "shield", "Crest Shields": "shield",
+            "Foci": "focus", "Flails": "other_weapon",
+            "Traps": "other_weapon", "Quarterstaves": "other_weapon",
+            "Crossbows": "other_weapon", "Charms": "charm",
+        }
+        for class_name, slot in cases.items():
+            with self.subTest(class_name=class_name):
+                item = parse_item(
+                    f"아이템 종류: {class_name}\n아이템 희귀도: 희귀\nX\n")
+                self.assertEqual(item.slot, slot)
+
     def test_minion_mods_do_not_hijack_plain_damage(self):
         text = ("아이템 종류: 목걸이\n아이템 희귀도: 희귀\n청동 목걸이\n금 목걸이\n--------\n"
                 "최대 생명력 +60\n화염 저항 +30%\n주문 피해 20% 증가\n")
