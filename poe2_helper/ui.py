@@ -3387,18 +3387,27 @@ class DuelistHelperApp:
         ("gloves", "장갑", 3, 0, 1, 2),
         ("belt", "벨트", 3, 2, 1, 1),
         ("boots", "신발", 3, 3, 1, 2),
-        ("flask1", "생명력 플라스크", 4, 0, 1, 1),
+        ("flask1", "생명 플라스크", 4, 0, 1, 1),
         ("flask2", "마나 플라스크", 4, 4, 1, 1),
     )
 
     def _make_gear_grid(self, wrap) -> None:
-        """장비 등록 칸 — 켜고 끌 수 있고, 칸을 누르면 그 칸에만 등록한다."""
+        """장비 등록 칸 — 켜고 끌 수 있고, 칸을 누르면 그 칸에만 등록한다.
+        분리 버튼으로 별도 작은 창으로 떼어낼 수도 있다."""
         panel = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
                          highlightbackground=self.c["border"])
         panel.grid(row=2, column=0, sticky="ew", pady=(0, 3))
+        panel.columnconfigure(0, weight=1)
         self.gear_grid_panel = panel
         self.gear_weapon_set = 1
+        self.gear_window = None
+        self._build_gear_grid(panel, detached=False)
+        self._gear_inline_buttons = self.gear_grid_buttons
+        self._gear_inline_set_buttons = self.gear_set_buttons
+        self._apply_gear_grid_visibility()
+        self._refresh_gear_grid()
 
+    def _build_gear_grid(self, panel, detached: bool) -> None:
         # 무기 세트 1/2 탭 — 게임 장비창 위쪽 세트 전환과 같은 자리.
         tabs = tk.Frame(panel, bg=self.c["panel"])
         tabs.grid(row=0, column=0, columnspan=5, sticky="ew", padx=4, pady=(2, 1))
@@ -3412,12 +3421,17 @@ class DuelistHelperApp:
         tk.Label(tabs, text="칸을 누르면 그 칸에만 등록돼",
                  bg=self.c["panel"], fg=self.c["soft"],
                  font=(self.family, 8)).pack(side="left", padx=6)
+        detach = self._button(
+            tabs, "🪟 붙이기" if detached else "🪟 분리",
+            self.close_gear_window if detached else self.open_gear_window,
+            font_size=8, pad=2)
+        detach.pack(side="right", padx=2)
 
         grid = tk.Frame(panel, bg=self.c["panel"])
         grid.grid(row=1, column=0, columnspan=5, sticky="ew", padx=4, pady=(0, 2))
         for col, weight in enumerate((3, 2, 3, 2, 3)):
             grid.columnconfigure(col, weight=weight, uniform="gear")
-        for row, minsize in enumerate((27, 23, 23, 25, 23)):
+        for row, minsize in enumerate((26, 26, 26, 26, 26)):
             grid.rowconfigure(row, minsize=minsize)
         self.gear_grid_buttons = {}
         for slot, label, row, col, rowspan, colspan in self.GEAR_GRID_SLOTS:
@@ -3428,7 +3442,7 @@ class DuelistHelperApp:
                 relief="flat", bd=0, highlightthickness=1,
                 highlightbackground=self.c["border"],
                 highlightcolor=self.c["accent"],
-                padx=2, pady=2, cursor="hand2", wraplength=110,
+                padx=0, pady=0, cursor="hand2", wraplength=78,
                 command=lambda s=slot: self.on_gear_slot_click(s))
             btn.grid(row=row, column=col, rowspan=rowspan, columnspan=colspan,
                      sticky="nsew", padx=2, pady=2)
@@ -3446,10 +3460,47 @@ class DuelistHelperApp:
                 relief="flat", bd=0, highlightthickness=1,
                 highlightbackground=self.c["border"],
                 highlightcolor=self.c["accent"],
-                padx=1, pady=2, cursor="hand2", wraplength=52,
+                padx=0, pady=0, cursor="hand2", wraplength=44,
                 command=lambda k=key: self.on_gear_slot_click(k))
             btn.grid(row=0, column=i, sticky="nsew", padx=1)
             self.gear_grid_buttons[key] = btn
+
+    def open_gear_window(self) -> None:
+        """장비 칸을 별도 작은 창으로 분리한다. 메인 창에서는 접힌다."""
+        if getattr(self, "gear_window", None) is not None:
+            return
+        window = tk.Toplevel(self.root)
+        window.title("장비 칸")
+        window.configure(bg=self.c["panel"])
+        try:
+            window.attributes("-topmost", bool(self.topmost_var.get()))
+        except Exception:
+            pass
+        window.columnconfigure(0, weight=1)
+        panel = tk.Frame(window, bg=self.c["panel"])
+        panel.grid(row=0, column=0, sticky="nsew")
+        panel.columnconfigure(0, weight=1)
+        self.gear_window = window
+        self._build_gear_grid(panel, detached=True)
+        self._gear_grid_state = {}
+        window.protocol("WM_DELETE_WINDOW", self.close_gear_window)
+        self._apply_gear_grid_visibility()
+        self._refresh_gear_grid()
+        self._set_status("장비 칸을 분리했어. 창을 원하는 곳에 두고 써.")
+
+    def close_gear_window(self) -> None:
+        """분리 창을 닫고 장비 칸을 메인 창으로 되돌린다."""
+        window = getattr(self, "gear_window", None)
+        if window is None:
+            return
+        self.gear_window = None
+        try:
+            window.destroy()
+        except Exception:
+            pass
+        self.gear_grid_buttons = self._gear_inline_buttons
+        self.gear_set_buttons = self._gear_inline_set_buttons
+        self._gear_grid_state = {}
         self._apply_gear_grid_visibility()
         self._refresh_gear_grid()
 
@@ -3462,7 +3513,7 @@ class DuelistHelperApp:
     def _apply_gear_grid_visibility(self) -> None:
         panel = getattr(self, "gear_grid_panel", None)
         if panel is not None:
-            if self.gear_grid_on:
+            if self.gear_grid_on and getattr(self, "gear_window", None) is None:
                 panel.grid()
             else:
                 panel.grid_remove()
@@ -3472,6 +3523,8 @@ class DuelistHelperApp:
                           else "🧩 장비 칸 켜기")
 
     def on_toggle_gear_grid(self) -> None:
+        if self.gear_grid_on and getattr(self, "gear_window", None) is not None:
+            self.close_gear_window()
         self.gear_grid_on = not self.gear_grid_on
         self.settings["gear_grid_on"] = self.gear_grid_on
         _save_settings(self.settings)
@@ -3511,14 +3564,14 @@ class DuelistHelperApp:
             if text:
                 item = items.parse_item(text)
                 name = item.name or item.base or "등록됨"
-                if len(name) > 14:
-                    name = name[:13] + "…"
-                btn.configure(text=f"{label}\n{name}", fg=self.c["text"],
+                if len(name) > 9:
+                    name = name[:8] + "…"
+                btn.configure(text=f"{label} {name}", fg=self.c["text"],
                               bg=self.c["alt"],
                               highlightbackground=self.c["accent"],
                               highlightthickness=2 if selected else 1)
             else:
-                btn.configure(text=f"{label}\n빈 칸", fg=self.c["soft"],
+                btn.configure(text=label if slot.startswith("charm") else f"{label} 빈 칸", fg=self.c["soft"],
                               bg=self.c["panel"],
                               highlightbackground=(self.c["accent"] if selected
                                                    else self.c["border"]),
@@ -3848,6 +3901,7 @@ class DuelistHelperApp:
         # 분리 창 위치/크기를 저장하고 같이 닫는다(_closing 이라 탭 전환 없음).
         self.close_chat_window()
         self.close_kkamang_window()
+        self.close_gear_window()
         self.close_options_window()
         for job in (self._poll_job, self._hotkey_job, self._chat_poll_job,
                     self._tree_draw_job, self._asc_draw_job):

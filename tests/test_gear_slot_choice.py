@@ -108,6 +108,20 @@ class GearSlotChoiceTest(FakeTkUiTest):
         self.assertIn("둘째 세트 망치", app.current_gear["weapon2"])
         self.assertIn("첫 세트 망치", app.current_gear["weapon1"])
 
+    def test_gear_grid_detach_and_reattach(self):
+        app = self.app
+        app.open_gear_window()
+        self.assertIsNotNone(app.gear_window)
+        self.assertFalse(app.gear_grid_panel.winfo_ismapped())
+        # 분리 창에서도 칸 등록이 된다.
+        app.last_item_text = ring("분리 반지", 30)
+        app.on_gear_slot_click("ring1")
+        self.assertIn("분리 반지", app.current_gear["ring1"])
+        app.close_gear_window()
+        self.assertIsNone(app.gear_window)
+        self.assertTrue(app.gear_grid_panel.winfo_ismapped())
+        self.assertIn("분리 반지", app.gear_grid_buttons["ring1"].cget("text"))
+
 
 if __name__ == "__main__":
     unittest.main()
