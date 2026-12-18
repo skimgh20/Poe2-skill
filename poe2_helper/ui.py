@@ -3599,16 +3599,19 @@ class DuelistHelperApp:
         if not self.eval_on or not self.auto_clip_var.get():
             return
         seq = _clipboard_sequence()
-        if seq is not None:
-            if seq == self._last_clip_seq:
-                return  # 안 바뀌었으면 내용 자체를 안 읽는다
-            self._last_clip_seq = seq
+        if seq is not None and seq == self._last_clip_seq:
+            return  # 안 바뀌었으면 내용 자체를 안 읽는다
         try:
             text = self.root.clipboard_get()
         except tk.TclError:
             return
         except Exception:
             return
+        # 읽기에 성공한 뒤에만 변경 번호를 기억한다. 다른 앱이 클립보드를
+        # 잡고 있어 읽기가 실패했는데 번호부터 저장하면, 다음 폴링에서
+        # "안 바뀐 것"으로 보고 그 아이템을 영영 놓친다.
+        if seq is not None:
+            self._last_clip_seq = seq
         if not text or text == self._last_clip:
             return
         if len(text) > MAX_CLIP_TEXT:

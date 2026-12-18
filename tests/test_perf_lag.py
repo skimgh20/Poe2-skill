@@ -68,6 +68,31 @@ class ClipboardPollTest(FakeTkUiTest):
         finally:
             ui._clipboard_sequence = orig_seq
 
+    def test_failed_read_does_not_consume_sequence(self):
+        # 다른 앱이 클립보드를 잡고 있어 읽기가 실패하면 변경 번호를
+        # 저장하면 안 된다 — 저장하면 다음 폴링이 "안 바뀐 것"으로 보고
+        # 그 아이템을 영영 놓친다.
+        app, ui = self.app, self.ui
+        orig_get = self.root.clipboard_get
+        orig_seq = ui._clipboard_sequence
+        ui._clipboard_sequence = lambda: 42
+        app._last_clip_seq = 41
+
+        def locked(*a, **k):
+            raise ui.tk.TclError("clipboard locked")
+
+        try:
+            self.root.clipboard_get = locked
+            app._poll_clipboard()
+            self.assertEqual(app._last_clip_seq, 41)   # 실패 시 번호 미저장
+            self.root.clipboard_get = orig_get
+            self.root._clip = "복사한 내용"
+            app._poll_clipboard()                      # 다음 폴링에서 재시도
+            self.assertEqual(app._last_clip_seq, 42)
+        finally:
+            self.root.clipboard_get = orig_get
+            ui._clipboard_sequence = orig_seq
+
     def test_huge_clipboard_not_evaluated(self):
         app, ui = self.app, self.ui
         evaluated = []

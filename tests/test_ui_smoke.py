@@ -35,9 +35,16 @@ class UiSmokeTest(unittest.TestCase):
         sys.modules["tkinter.font"] = font_mod
         sys.modules.pop("poe2_helper.ui", None)
         cls.ui = importlib.import_module("poe2_helper.ui")
+        # 가짜 클립보드(root._clip)와 진짜 Windows 변경 번호가 어긋나면
+        # 앱 시작 폴링이 저장한 번호 때문에 _clip 을 바꿔도 읽기를
+        # 건너뛴다(Windows CI 에서만 실패). 번호 없음(None) 폴백으로
+        # 고정한다 — 번호 경로는 test_perf_lag 가 따로 검사한다.
+        cls._orig_clip_seq = cls.ui._clipboard_sequence
+        cls.ui._clipboard_sequence = lambda: None
 
     @classmethod
     def tearDownClass(cls):
+        cls.ui._clipboard_sequence = cls._orig_clip_seq
         if cls._saved_appdata is None:
             os.environ.pop("APPDATA", None)
         else:

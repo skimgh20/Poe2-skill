@@ -36,9 +36,19 @@ class FakeTkUiTest(unittest.TestCase):
         sys.modules["tkinter.font"] = font_mod
         sys.modules.pop("poe2_helper.ui", None)
         cls.ui = importlib.import_module("poe2_helper.ui")
+        # 클립보드 내용은 가짜 Tk(root._clip)가 들고 있는데, Windows 변경
+        # 번호(GetClipboardSequenceNumber)는 진짜 OS 클립보드 것이라 서로
+        # 어긋난다. 앱 시작 폴링이 진짜 번호를 저장해 두면, 테스트가
+        # _clip 만 바꿔도 "안 바뀐 것"으로 보고 읽기를 건너뛰어 Windows
+        # CI 에서만 자동 감지 테스트가 깨진다. 가짜 환경에서는 번호 없음
+        # (None → 내용 비교 폴백)으로 고정하고, 번호 경로는
+        # test_perf_lag 가 명시적으로 목을 끼워 검사한다.
+        cls._orig_clip_seq = cls.ui._clipboard_sequence
+        cls.ui._clipboard_sequence = lambda: None
 
     @classmethod
     def tearDownClass(cls):
+        cls.ui._clipboard_sequence = cls._orig_clip_seq
         if cls._base_appdata is None:
             os.environ.pop("APPDATA", None)
         else:
