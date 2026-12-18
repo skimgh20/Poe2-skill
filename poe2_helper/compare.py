@@ -169,10 +169,19 @@ def registered_items(gear: Dict[str, str]) -> List[Tuple[str, Item]]:
     return [(k, parse_item(gear[k])) for k in keys]
 
 
+_summary_cache: Dict[tuple, str] = {}
+
+
 def gear_summary(gear: Dict[str, str]) -> str:
+    # 등록 장비가 안 바뀌었으면 다시 파싱하지 않는다(화면 갱신 렉 방지).
+    cache_key = tuple(sorted(normalize_gear(gear).items()))
+    cached = _summary_cache.get(cache_key)
+    if cached is not None:
+        return cached
     items = registered_items(gear)
     if not items:
         return "등록된 현재 장비 없음"
+    # (아래에서 만든 요약을 캐시에 넣는다)
     parts = []
     for key, item in items:
         label = gear_label(key, item)
@@ -184,7 +193,10 @@ def gear_summary(gear: Dict[str, str]) -> str:
             if name:
                 label = f"{label}({name})"
         parts.append(label)
-    return " · ".join(parts)
+    summary = " · ".join(parts)
+    _summary_cache.clear()
+    _summary_cache[cache_key] = summary
+    return summary
 
 
 # ---------------------------------------------------------------------------

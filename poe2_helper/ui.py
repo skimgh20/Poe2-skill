@@ -3401,7 +3401,7 @@ class DuelistHelperApp:
 
         # 무기 세트 1/2 탭 — 게임 장비창 위쪽 세트 전환과 같은 자리.
         tabs = tk.Frame(panel, bg=self.c["panel"])
-        tabs.grid(row=0, column=0, columnspan=5, sticky="ew", padx=4, pady=(4, 2))
+        tabs.grid(row=0, column=0, columnspan=5, sticky="ew", padx=4, pady=(2, 1))
         self.gear_set_buttons = {}
         for set_no in (1, 2):
             btn = self._button(tabs, f"무기 세트 {set_no}",
@@ -3414,15 +3414,15 @@ class DuelistHelperApp:
                  font=(self.family, 8)).pack(side="left", padx=6)
 
         grid = tk.Frame(panel, bg=self.c["panel"])
-        grid.grid(row=1, column=0, columnspan=5, sticky="ew", padx=4, pady=(0, 4))
+        grid.grid(row=1, column=0, columnspan=5, sticky="ew", padx=4, pady=(0, 2))
         for col, weight in enumerate((3, 2, 3, 2, 3)):
             grid.columnconfigure(col, weight=weight, uniform="gear")
-        for row, minsize in enumerate((54, 42, 42, 46, 42)):
+        for row, minsize in enumerate((27, 23, 23, 25, 23)):
             grid.rowconfigure(row, minsize=minsize)
         self.gear_grid_buttons = {}
         for slot, label, row, col, rowspan, colspan in self.GEAR_GRID_SLOTS:
             btn = tk.Button(
-                grid, text=label, font=(self.family, 8),
+                grid, text=label, font=(self.family, 7),
                 bg=self.c["alt"], fg=self.c["text"],
                 activebackground=self.c["accent"], activeforeground=self.c["bg"],
                 relief="flat", bd=0, highlightthickness=1,
@@ -3493,29 +3493,36 @@ class DuelistHelperApp:
             btn.configure(bg=self.c["accent"] if selected else self.c["alt"],
                           fg=self.c["bg"] if selected else self.c["text"])
         labels = {slot: label for slot, label, *_ in self.GEAR_GRID_SLOTS}
+        # 바뀐 칸만 다시 그린다. 매번 전 칸을 파싱·재설정하면 렉이 걸린다.
+        state_cache = getattr(self, "_gear_grid_state", None)
+        if state_cache is None:
+            state_cache = self._gear_grid_state = {}
         for slot, btn in self.gear_grid_buttons.items():
             key = self._gear_grid_key(slot)
             label = labels.get(slot) or compare.gear_label(key)
             if slot in ("weapon", "offhand"):
                 label = f"{label} {self.gear_weapon_set}"
             text = self.current_gear.get(key)
+            selected = key == self.gear_selected_key
+            state = (key, label, text, selected, self.theme_id)
+            if state_cache.get(slot) == state:
+                continue
+            state_cache[slot] = state
             if text:
                 item = items.parse_item(text)
                 name = item.name or item.base or "등록됨"
                 if len(name) > 14:
                     name = name[:13] + "…"
                 btn.configure(text=f"{label}\n{name}", fg=self.c["text"],
-                              bg=self.c["panel"],
-                              highlightbackground=self.c["accent"])
+                              bg=self.c["alt"],
+                              highlightbackground=self.c["accent"],
+                              highlightthickness=2 if selected else 1)
             else:
                 btn.configure(text=f"{label}\n빈 칸", fg=self.c["soft"],
-                              bg=self.c["alt"],
-                              highlightbackground=self.c["border"])
-            if key == self.gear_selected_key:
-                btn.configure(highlightbackground=self.c["accent"],
-                              highlightthickness=2)
-            else:
-                btn.configure(highlightthickness=1)
+                              bg=self.c["panel"],
+                              highlightbackground=(self.c["accent"] if selected
+                                                   else self.c["border"]),
+                              highlightthickness=2 if selected else 1)
 
     def on_gear_slot_click(self, slot: str) -> None:
         """장비 칸을 눌러 그 칸에만 등록한다. 종류가 다르면 등록하지 않는다."""
