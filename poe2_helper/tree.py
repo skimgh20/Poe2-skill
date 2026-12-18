@@ -11,6 +11,7 @@ import json
 import math
 import re
 import zlib
+from functools import lru_cache
 from typing import Dict, List, Tuple
 
 from . import data
@@ -44,6 +45,7 @@ def arc_center(a: str, b: str):
     return _arc_cache.get(tuple(sorted((a, b), key=int)))
 
 
+@lru_cache(maxsize=16384)
 def edge_points(a: str, b: str) -> List[Tuple[float, float]]:
     """연결선을 그릴 점 목록 (트리 좌표). 게임처럼 클러스터 원을 따라 휜다.
 
@@ -104,12 +106,18 @@ def route_bounds(build_id: str, stage_key: str = "act1", pad: float = 900):
     return (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
 
 
+_by_name_cache = None
+
+
 def nodes_by_name() -> Dict[str, List[str]]:
-    out: Dict[str, List[str]] = {}
-    for nid, node in load_tree()["nodes"].items():
-        if node[2]:
-            out.setdefault(node[2], []).append(nid)
-    return out
+    global _by_name_cache
+    if _by_name_cache is None:
+        out: Dict[str, List[str]] = {}
+        for nid, node in load_tree()["nodes"].items():
+            if node[2]:
+                out.setdefault(node[2], []).append(nid)
+        _by_name_cache = out
+    return _by_name_cache
 
 
 # 괄호 안 영문 노드명. "Unleash Hell!", "Target: The Lord's Labyrinth",
@@ -117,8 +125,21 @@ def nodes_by_name() -> Dict[str, List[str]]:
 _EN = re.compile(r"\((\.{0,3}[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’\-\.,:! ]{2,})\)")
 
 
+_target_cache: Dict[str, list] = {}
+
+
 def target_nodes(build_id: str) -> List[Tuple[str, str, str]]:
-    """빌드 패시브 설명에서 목표 노드 (영문명, 노드id, 액트구간) 목록."""
+    """빌드 패시브 설명에서 목표 노드 (영문명, 노드id, 액트구간) 목록.
+
+    트리를 그릴 때마다(드래그·휠·창 크기 변경) 불리므로 결과를 캐시한다.
+    빌드 데이터는 실행 중에 안 바뀌니 한 번 계산하면 끝이다.
+    """
+    if build_id not in _target_cache:
+        _target_cache[build_id] = _target_nodes_uncached(build_id)
+    return list(_target_cache[build_id])
+
+
+def _target_nodes_uncached(build_id: str) -> List[Tuple[str, str, str]]:
     build = data.get_build(build_id)
     by_name = nodes_by_name()
     seen = set()
@@ -192,6 +213,7 @@ def build_ascendancy_id(build_id: str, stage_key: str = None):
     return build.get("ascendancy_id")
 
 
+@lru_cache(maxsize=None)
 def ascendancy_start(asc):
     """전직 트리 시작 노드 id. 이름 노드가 없으면 중심 노드로 본다."""
     nodes = load_tree()["nodes"]
@@ -213,8 +235,23 @@ def ascendancy_start(asc):
     return max(sorted(all_ids, key=int), key=lambda n: len(adj[n]))
 
 
+_asc_nodes_cache: Dict[tuple, tuple] = {}
+
+
 def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
-    """전직 트리 노드와 찍은 노드. 반환: (전체 id 목록, 찍은 id 집합)"""
+    """전직 트리 노드와 찍은 노드. 반환: (전체 id 목록, 찍은 id 집합)
+
+    전직 트리를 그릴 때마다 전체 노드(5592개)를 훑지 않게 캐시한다.
+    """
+    key = (build_id, stage_key)
+    if key not in _asc_nodes_cache:
+        ids, taken = _ascendancy_nodes_uncached(build_id, stage_key)
+        _asc_nodes_cache[key] = (list(ids), set(taken))
+    ids, taken = _asc_nodes_cache[key]
+    return list(ids), set(taken)
+
+
+def _ascendancy_nodes_uncached(build_id: str, stage_key: str = "act1"):
     asc = build_ascendancy_id(build_id, stage_key)
     nodes = load_tree()["nodes"]
     all_ids = [nid for nid, n in nodes.items() if n[5] == asc]
@@ -265,14 +302,21 @@ def ascendancy_nodes(build_id: str, stage_key: str = "act1"):
     return all_ids, taken
 
 
+_adj_cache = None
+
+
 def _adjacency():
-    nodes = load_tree()["nodes"]
-    adj = {nid: set(node[4]) for nid, node in nodes.items()}
-    for nid, node in nodes.items():
-        for other in node[4]:
-            if other in adj:
-                adj[other].add(nid)
-    return adj
+    # route() 가 그릴 때마다 전체 인접 그래프를 새로 만들면 드래그가 버벅인다.
+    global _adj_cache
+    if _adj_cache is None:
+        nodes = load_tree()["nodes"]
+        adj = {nid: set(node[4]) for nid, node in nodes.items()}
+        for nid, node in nodes.items():
+            for other in node[4]:
+                if other in adj:
+                    adj[other].add(nid)
+        _adj_cache = adj
+    return _adj_cache
 
 
 def _bfs(adj, start, goal):
@@ -344,7 +388,26 @@ def _best_path(adj, taken, goal, nodes):
     return path[::-1]
 
 
+_route_cache: Dict[tuple, tuple] = {}
+
+
 def route(build_id: str, stage_key: str = "act1"):
+    """route 본체(_route_uncached) 결과를 캐시한다.
+
+    길 계산은 빌드·구간이 같으면 항상 같은 결과인데, 트리 드래그·휠·
+    창 크기 변경마다 다시 계산하면(근사 빌드는 목표마다 다익스트라)
+    한 번에 수~십수 ms씩 UI 스레드를 잡아 렉처럼 느껴진다.
+    반환값은 호출자가 바꿔도 캐시가 오염되지 않게 복사해서 준다.
+    """
+    key = (build_id, stage_key)
+    if key not in _route_cache:
+        taken, edges, marks = _route_uncached(build_id, stage_key)
+        _route_cache[key] = (set(taken), list(edges), list(marks))
+    taken, edges, marks = _route_cache[key]
+    return set(taken), list(edges), list(marks)
+
+
+def _route_uncached(build_id: str, stage_key: str = "act1"):
     """시작점부터 목표 노드를 순서대로 찍는 길.
 
     원본 트리가 있는 빌드는 그 구간 트리를 그대로, 없는 빌드(근사)는

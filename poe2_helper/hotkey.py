@@ -29,7 +29,7 @@ WM_HOTKEY = 0x0312    # 등록한 전역 단축키가 눌렸을 때 오는 메�
 PM_REMOVE = 0x0001
 MOD_NOREPEAT = 0x4000  # 키를 누르고 있을 때 반복 발생 방지(Windows 7+)
 HOTKEY_ID = 0xB0E2     # 이 앱이 쓰는 RegisterHotKey id (임의 값)
-POLL_SECONDS = 0.03    # 워커 스레드 메시지 확인 주기
+POLL_SECONDS = 0.08    # 워커 스레드 메시지 확인 주기 (UI 확인도 100ms라 체감 차이 없음)
 READY_TIMEOUT = 2.0    # 등록 결과를 기다리는 최대 시간
 
 

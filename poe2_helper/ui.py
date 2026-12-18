@@ -40,6 +40,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 import webbrowser
@@ -71,6 +72,39 @@ ORANGE = "#E08A5A"
 APP_TITLE = "PoE2-Helper"
 POLL_MS = 500
 HOTKEY_POLL_MS = 100      # 전역 F9 감지 큐를 확인하는 주기
+CHAT_POLL_MS = 300        # 대화 연결 중 큐 확인 주기
+CHAT_IDLE_POLL_MS = 1000  # 연결 안 했을 때는 느리게 — 할 일이 없다
+# 아이템 텍스트는 길어야 수 KB다. 이보다 긴 클립보드(엑셀 표 복사 등)는
+# 아이템이 아니므로 통째로 비교·검사하지 않는다.
+MAX_CLIP_TEXT = 30000
+
+_clip_seq_fn = None
+_clip_seq_tried = False
+
+
+def _clipboard_sequence():
+    """Windows 클립보드 변경 번호. 안 바뀌었으면 내용 자체를 안 읽는다.
+
+    0.5초마다 clipboard_get() 으로 내용을 통째로 가져오면, 큰 표를
+    복사해 둔 상태나 다른 앱이 클립보드를 잡고 있을 때 UI 스레드가
+    그때그때 멈춰 렉처럼 느껴진다. 변경 번호만 먼저 보면 그럴 일이 없다.
+    Windows 가 아니거나 실패하면 None(기존처럼 내용을 읽어 비교).
+    """
+    global _clip_seq_fn, _clip_seq_tried
+    if not _clip_seq_tried:
+        _clip_seq_tried = True
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                _clip_seq_fn = ctypes.windll.user32.GetClipboardSequenceNumber
+            except Exception:
+                _clip_seq_fn = None
+    if _clip_seq_fn is None:
+        return None
+    try:
+        return int(_clip_seq_fn())
+    except Exception:
+        return None
 EVAL_ON_TEXT = "🔍 감별 ON (F9)"
 EVAL_OFF_TEXT = "🔍 감별 OFF (F9)"
 # 메뉴 탭 — 빌드만 / 아이템만 / 둘 다
@@ -222,6 +256,9 @@ class DuelistHelperApp:
             self.stage_key = data.STAGE_KEYS[0]
 
         self._last_clip = ""
+        self._last_clip_seq = None
+        self._tree_draw_job = None
+        self._asc_draw_job = None
         self._poll_job: Optional[str] = None
         self._hotkey_job: Optional[str] = None
         self._full_geometry: Optional[str] = None
@@ -1463,7 +1500,7 @@ class DuelistHelperApp:
         self.tree_canvas.bind("<Button-4>", lambda e: self._tree_wheel(e, 1))
         self.tree_canvas.bind("<Button-5>", lambda e: self._tree_wheel(e, -1))
         self.tree_canvas.bind("<Double-Button-1>", lambda e: self._tree_fit())
-        self.tree_canvas.bind("<Configure>", lambda e: (self._draw_tree(), self._draw_ascendancy()))
+        self.tree_canvas.bind("<Configure>", lambda e: self._schedule_tree_draw())
         asc_head = tk.Frame(wrap, bg=self.c["panel"])
         asc_head.grid(row=2, column=0, sticky="ew", padx=8, pady=(6, 2))
         tk.Label(asc_head, text="⭐ 전직 트리 — 휠 확대 · 드래그 이동",
@@ -1498,7 +1535,7 @@ class DuelistHelperApp:
         self.asc_canvas.bind("<Button-4>", lambda e: self._asc_wheel(e, 1))
         self.asc_canvas.bind("<Button-5>", lambda e: self._asc_wheel(e, -1))
         self.asc_canvas.bind("<Double-Button-1>", lambda e: self._asc_reset())
-        self.asc_canvas.bind("<Configure>", lambda e: self._draw_ascendancy())
+        self.asc_canvas.bind("<Configure>", lambda e: self._schedule_asc_draw())
         self.tree_list = tk.Listbox(wrap, height=6, bg=self.c["alt"], fg=self.c["text"],
                                     font=(self.family, 9), relief="flat",
                                     highlightthickness=0, selectbackground=self.c["accent"],
@@ -1597,7 +1634,7 @@ class DuelistHelperApp:
         self._tree_cx -= dx
         self._tree_cy -= dy
         self._tree_drag = (event.x, event.y)
-        self._draw_tree()
+        self._schedule_tree_draw()
 
     def _tree_zoom(self, factor: float, x=None, y=None) -> None:
         """본 트리 확대/축소. 휠이면 마우스 아래 지점을 붙잡고 확대한다."""
@@ -1616,7 +1653,10 @@ class DuelistHelperApp:
             self._tree_cx += (x - width / 2) * (1 / old - 1 / new)
             self._tree_cy += (y - height / 2) * (1 / old - 1 / new)
         self._tree_scale = new
-        self._draw_tree()
+        if x is not None:      # 휠은 몰려 오므로 합쳐서, 버튼은 즉시
+            self._schedule_tree_draw()
+        else:
+            self._draw_tree()
 
     def _tree_wheel(self, event, direction=None) -> str:
         delta = direction if direction is not None else getattr(event, "delta", 0)
@@ -1662,7 +1702,10 @@ class DuelistHelperApp:
             self._asc_cy += (y - (height / 2 + 4)) * (1 / old_scale - 1 / new_scale)
         self._asc_zoom = new_zoom
         self._asc_clamp_center()
-        self._draw_ascendancy()
+        if x is not None:      # 휠은 몰려 오므로 합쳐서, 버튼은 즉시
+            self._schedule_asc_draw()
+        else:
+            self._draw_ascendancy()
 
     def _asc_wheel(self, event, direction=None) -> str:
         delta = direction if direction is not None else getattr(event, "delta", 0)
@@ -1681,7 +1724,7 @@ class DuelistHelperApp:
         self._asc_cy -= dy
         self._asc_drag = (event.x, event.y)
         self._asc_clamp_center()
-        self._draw_ascendancy()
+        self._schedule_asc_draw()
 
     def _canvas_text_halo(self, canvas, x, y, *, text, fill, font,
                           anchor="center") -> None:
@@ -1697,6 +1740,37 @@ class DuelistHelperApp:
         for x, y in tree_mod.edge_points(a, b):
             coords.extend(px(x, y))
         canvas.create_line(*coords, **kwargs)
+
+    def _schedule_tree_draw(self) -> None:
+        """드래그·휠·창 크기 변경이 몰릴 때 그리기를 한 번으로 합친다.
+
+        마우스 움직임마다 캔버스 아이템 수천 개를 지우고 다시 만들면
+        움직임이 끊겨 보인다. 16ms 안에 온 요청은 마지막 상태로 한 번만 그린다.
+        """
+        if getattr(self, "_tree_draw_job", None) is not None:
+            return
+        try:
+            self._tree_draw_job = self.root.after(16, self._run_tree_draw)
+        except Exception:
+            self._tree_draw_job = None
+            self._draw_tree()
+
+    def _run_tree_draw(self) -> None:
+        self._tree_draw_job = None
+        self._draw_tree()
+
+    def _schedule_asc_draw(self) -> None:
+        if getattr(self, "_asc_draw_job", None) is not None:
+            return
+        try:
+            self._asc_draw_job = self.root.after(16, self._run_asc_draw)
+        except Exception:
+            self._asc_draw_job = None
+            self._draw_ascendancy()
+
+    def _run_asc_draw(self) -> None:
+        self._asc_draw_job = None
+        self._draw_ascendancy()
 
     def _draw_tree(self) -> None:
         canvas = getattr(self, "tree_canvas", None)
@@ -1736,22 +1810,25 @@ class DuelistHelperApp:
             upto = data.STAGE_KEYS.index(self.stage_key)
         except ValueError:
             upto = len(data.STAGE_KEYS) - 1
-        targets = {nid: name for name, nid, stage in self._tree_targets()
+        all_targets = self._tree_targets()
+        targets = {nid: name for name, nid, stage in all_targets
                    if data.STAGE_KEYS.index(stage) <= upto}
         target_order = {nid: i for i, (_name, nid, _s)
-                        in enumerate(self._tree_targets(), 1)}
-        if self.build_id in tree_mod.EXACT_TREES:
-            try:
-                _t, _e, exact_marks = tree_mod.route(self.build_id, self.stage_key)
-                targets = {nid: name for name, nid, _p in exact_marks}
-            except Exception:
-                pass
+                        in enumerate(all_targets, 1)}
+        try:
+            route_set, route_edges, route_marks = tree_mod.route(
+                self.build_id, self.stage_key)
+        except Exception:
+            route_set, route_edges, route_marks = set(), [], []
+        if self.build_id in tree_mod.EXACT_TREES and route_marks:
+            targets = {nid: name for name, nid, _p in route_marks}
         done = self._tree_done()
         canvas.delete("all")
         # 보이는 영역의 연결선만 그린다. 곡선이 직선보다 최대 631만큼
         # 부풀어 오르므로 여유를 그만큼 둔다.
         vx = width / 2 / scale + 700
         vy = height / 2 / scale + 700
+        seen_edges = set()
         for nid, node in nodes.items():
             if node[5]:
                 continue
@@ -1760,13 +1837,15 @@ class DuelistHelperApp:
                 continue
             for other in node[4]:
                 o = nodes.get(other)
-                if o and not o[5]:
-                    self._edge_line(canvas, nid, other, px,
-                                    fill=self.c["alt"])
-        try:
-            route_set, route_edges, _marks = tree_mod.route(self.build_id, self.stage_key)
-        except Exception:
-            route_set, route_edges = set(), []
+                if not o or o[5]:
+                    continue
+                # 연결은 양방향으로 들어 있어 같은 선을 두 번 그리게 된다.
+                key = (nid, other) if nid < other else (other, nid)
+                if key in seen_edges:
+                    continue
+                seen_edges.add(key)
+                self._edge_line(canvas, nid, other, px,
+                                fill=self.c["alt"])
         for a, b in route_edges:
             if a in nodes and b in nodes:
                 self._edge_line(canvas, a, b, px, fill=self.c["route"],
@@ -1880,9 +1959,12 @@ class DuelistHelperApp:
 
         asc_set = set(asc_ids)
         zoom = self._asc_zoom
+        seen_edges = set()
         for nid in asc_ids:
             for other in nodes[nid][4]:
-                if other in asc_set:
+                key = (nid, other) if nid < other else (other, nid)
+                if other in asc_set and key not in seen_edges:
+                    seen_edges.add(key)
                     both = nid in asc_taken and other in asc_taken
                     self._edge_line(
                         canvas, nid, other, apx_xy,
@@ -2717,31 +2799,33 @@ class DuelistHelperApp:
         except Exception:
             pass
 
-    def _append_chat_message(self, msg) -> None:
+    def _append_chat_message(self, msg, render: bool = True) -> bool:
         if msg.msg_id and not msg.mine:
             if msg.msg_id in self._chat_seen_ids:
-                return
+                return False
             self._chat_seen_ids.add(msg.msg_id)
         self._chat_messages.append(msg)
         self._chat_messages = chat.trim_messages(self._chat_messages)
-        self._render_chat_messages()
+        if render:
+            self._render_chat_messages()
         # 알림: 내 메시지는 세지 않는다. 대화를 보고 있으면 읽은 것으로
         # 지우고, 안 보고 있으면 배지를 올리고(켜 뒀으면) 소리를 낸다.
         # 연결할 때 불러온 지난 메시지는 새 메시지가 아니라 세지 않는다.
         if msg.mine:
             self._mark_chat_read()
-            return
+            return True
         is_history = bool(
             msg.time and self._chat_connected_at
             and msg.time < self._chat_connected_at - 2)
         if is_history:
-            return
+            return True
         if self._chat_is_viewing():
             self._mark_chat_read()
-            return
+            return True
         self.chat_unread += 1
         self._paint_chat_badges()
         self._play_chat_sound()
+        return True
 
     def _render_chat_messages(self) -> None:
         for view in list(getattr(self, "_chat_views", [])):
@@ -2765,16 +2849,23 @@ class DuelistHelperApp:
             return
         client = self.chat_client
         if client is not None:
+            # 연결 직후 지난 메시지가 한꺼번에 오면, 메시지마다 전체
+            # 목록(최대 200개 × 창 2개)을 다시 그리지 말고 한 번만 그린다.
+            appended = False
             for kind, payload in client.drain():
                 if kind == "message":
-                    self._append_chat_message(payload)
+                    if self._append_chat_message(payload, render=False):
+                        appended = True
                 elif kind == "status":
                     self._set_chat_status(str(payload))
                     self._paint_chat_button()
                 elif kind == "error":
                     self._set_chat_status(str(payload))
+            if appended:
+                self._render_chat_messages()
         try:
-            self._chat_poll_job = self.root.after(300, self._poll_chat)
+            delay = CHAT_POLL_MS if client is not None else CHAT_IDLE_POLL_MS
+            self._chat_poll_job = self.root.after(delay, self._poll_chat)
         except Exception:
             self._chat_poll_job = None
 
@@ -3507,6 +3598,11 @@ class DuelistHelperApp:
         self._poll_job = self.root.after(POLL_MS, self._poll_clipboard)
         if not self.eval_on or not self.auto_clip_var.get():
             return
+        seq = _clipboard_sequence()
+        if seq is not None:
+            if seq == self._last_clip_seq:
+                return  # 안 바뀌었으면 내용 자체를 안 읽는다
+            self._last_clip_seq = seq
         try:
             text = self.root.clipboard_get()
         except tk.TclError:
@@ -3514,6 +3610,11 @@ class DuelistHelperApp:
         except Exception:
             return
         if not text or text == self._last_clip:
+            return
+        if len(text) > MAX_CLIP_TEXT:
+            # 큰 표 복사 등 — 아이템이 아니다. 원문 전체를 들고 있지 않게
+            # 길이만 기억하고 넘어간다(같은 길이의 다른 큰 복사도 무시).
+            self._last_clip = f"\x00big:{len(text)}"
             return
         self._last_clip = text
         if items.looks_like_item(text):
@@ -3529,7 +3630,8 @@ class DuelistHelperApp:
         self.close_chat_window()
         self.close_kkamang_window()
         self.close_options_window()
-        for job in (self._poll_job, self._hotkey_job, self._chat_poll_job):
+        for job in (self._poll_job, self._hotkey_job, self._chat_poll_job,
+                    self._tree_draw_job, self._asc_draw_job):
             try:
                 if job is not None:
                     self.root.after_cancel(job)
