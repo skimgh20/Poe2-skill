@@ -134,6 +134,12 @@ class _Widget:
     def winfo_y(self):
         return getattr(self, "_y", 0)
 
+    def winfo_rootx(self):
+        return getattr(self, "_x", 0)
+
+    def winfo_rooty(self):
+        return getattr(self, "_y", 0)
+
     def lift(self, *a):
         self._lifted = True
 
@@ -431,7 +437,23 @@ class Listbox(_Widget):
 
 
 class Menu(_Widget):
-    pass
+    """팝업 메뉴 스텁 — 항목(label/command)과 띄운 위치를 기록한다."""
+
+    def __init__(self, master=None, **kw):
+        super().__init__(master, **kw)
+        self.commands = []
+        self.popup_at = None
+
+    def add_command(self, label=None, command=None, **kw):
+        self.commands.append({"label": label, "command": command})
+
+    def add_separator(self, **kw):
+        self.commands.append({"label": None, "command": None})
+
+    def tk_popup(self, x, y, *a):
+        self.popup_at = (x, y)
+
+    post = tk_popup
 
 
 class OptionMenu(_Widget):

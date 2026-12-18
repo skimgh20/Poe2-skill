@@ -152,12 +152,15 @@ class RegisterGearTest(unittest.TestCase):
         gear, key, item = compare.register_gear({}, samples.KO_BODY)
         self.assertEqual(key, "body")
         gear, key, _ = compare.register_gear(gear, samples.KO_WEAPON_2H)
-        self.assertEqual(key, "weapon")
+        self.assertEqual(key, "weapon1")
         # 설정 파일(JSON)에 저장했다 읽어도 그대로여야 한다.
         loaded = compare.normalize_gear(json.loads(json.dumps(gear, ensure_ascii=False)))
-        self.assertEqual(set(loaded), {"body", "weapon"})
+        self.assertEqual(set(loaded), {"body", "weapon1"})
         self.assertIn("갑옷", compare.gear_summary(loaded))
-        self.assertIn("무기(양손 검)", compare.gear_summary(loaded))
+        self.assertIn("무기 1(양손 검)", compare.gear_summary(loaded))
+        # 세트 분리 전 옛 설정의 weapon 단일 키는 세트 1로 옮겨진다.
+        legacy = compare.normalize_gear({"weapon": samples.KO_WEAPON_2H})
+        self.assertEqual(set(legacy), {"weapon1"})
 
     def test_broken_settings_ignored(self):
         self.assertEqual(compare.normalize_gear(None), {})
@@ -183,19 +186,47 @@ class RegisterGearTest(unittest.TestCase):
         self.assertEqual(parse_item(gear["ring1"]).name, "C 반지")
         self.assertEqual(parse_item(gear["ring2"]).name, "D 반지")
 
-    def test_charms_registered_separately_up_to_six(self):
+    def test_explicit_ring_slot_never_moves_other_ring(self):
+        # 사용자가 고른 칸에만 등록한다. 순서를 바꿔 다시 등록해도
+        # 반지 1/2 가 서로 바뀌거나 밀려나면 안 된다.
+        gear, key, _ = compare.register_gear(
+            {}, ring("왼쪽 반지", 30, 10), target_key="ring1")
+        self.assertEqual(key, "ring1")
+        gear, key, _ = compare.register_gear(
+            gear, ring("오른쪽 반지", 60, 30), target_key="ring2")
+        self.assertEqual(key, "ring2")
+        # 오른쪽부터 다시 등록해도 왼쪽은 그대로다.
+        gear, key, _ = compare.register_gear(
+            gear, ring("오른쪽 반지", 65, 30), target_key="ring2")
+        self.assertEqual(key, "ring2")
+        self.assertEqual(parse_item(gear["ring1"]).name, "왼쪽 반지")
+        self.assertAlmostEqual(parse_item(gear["ring1"]).value("life"), 30)
+        gear, key, _ = compare.register_gear(
+            gear, ring("새 왼쪽 반지", 40, 10), target_key="ring1")
+        self.assertEqual(key, "ring1")
+        self.assertEqual(parse_item(gear["ring2"]).name, "오른쪽 반지")
+        self.assertIn("반지 1(새 왼쪽 반지)", compare.gear_summary(gear))
+        self.assertIn("반지 2(오른쪽 반지)", compare.gear_summary(gear))
+        with self.assertRaises(ValueError):
+            compare.register_gear(gear, ring("엉뚱한 반지", 1, 1),
+                                  target_key="charm1")
+
+    def test_charms_registered_separately_up_to_three(self):
         gear = {}
         keys = []
-        for i in range(6):
+        for i in range(3):
             gear, key, item = compare.register_gear(
                 gear, charm(f"부적{i + 1}", 3.0, 20))
             keys.append(key)
             self.assertEqual(item.slot, "charm")
-        self.assertEqual(keys, [f"charm{i + 1}" for i in range(6)])
-        self.assertIn("부적 6", compare.gear_summary(gear))
-        # 일곱 번째는 가장 오래된 부적 1을 교체한다.
+        self.assertEqual(keys, [f"charm{i + 1}" for i in range(3)])
+        self.assertIn("부적 3", compare.gear_summary(gear))
+        # 네 번째는 가장 오래된 부적 1을 교체한다.
         gear, key, _ = compare.register_gear(gear, charm("새 부적", 4.0, 20))
         self.assertEqual(key, "charm1")
+        # 예전 설정의 부적 4~6칸은 빈 부적 칸으로 옮겨진다.
+        legacy = compare.normalize_gear({"charm5": charm("옛 부적", 3.0, 20)})
+        self.assertEqual(set(legacy), {"charm1"})
 
     def test_life_and_mana_flasks_registered_separately(self):
         gear, key1, life = compare.register_gear(
@@ -217,7 +248,22 @@ class RegisterGearTest(unittest.TestCase):
         gear, _, _ = compare.register_gear({}, samples.KO_WITCH_WAND)
         comp = compare.find_comparison(gear, parse_item(samples.KO_WITCH_STAFF))
         self.assertIsNotNone(comp)
-        self.assertEqual(comp.gear_key, "weapon")
+        self.assertEqual(comp.gear_key, "weapon1")
+
+    def test_weapon_sets_registered_and_compared_separately(self):
+        # 무기 세트 1/2 는 따로 등록되고, 새 무기는 두 세트 전부 비교한다.
+        gear, key, _ = compare.register_gear(
+            {}, samples.KO_WEAPON_2H, target_key="weapon1")
+        self.assertEqual(key, "weapon1")
+        gear, key, _ = compare.register_gear(
+            gear, samples.KO_WITCH_WAND, target_key="weapon2")
+        self.assertEqual(key, "weapon2")
+        self.assertIn("weapon1", gear)
+        comp = compare.find_comparison(gear, parse_item(samples.KO_WITCH_STAFF))
+        self.assertEqual(comp.compared_keys, ["weapon1", "weapon2"])
+        with self.assertRaises(ValueError):
+            compare.register_gear(gear, samples.KO_WEAPON_2H,
+                                  target_key="ring1")
 
 
 class CompareItemsTest(unittest.TestCase):

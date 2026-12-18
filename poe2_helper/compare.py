@@ -21,19 +21,27 @@ from .items import Item, parse_item
 WEAPON_SLOTS = ("weapon_1h", "weapon_2h", "other_weapon", "wand", "sceptre", "staff")
 OFFHAND_SLOTS = ("shield", "focus", "quiver")
 GEAR_KEY_LABEL = {"weapon": "무기", "offhand": "보조 장비",
+                  "weapon1": "무기 1", "weapon2": "무기 2",
+                  "offhand1": "보조 장비 1", "offhand2": "보조 장비 2",
                   "ring1": "반지 1", "ring2": "반지 2",
                   "charm1": "부적 1", "charm2": "부적 2", "charm3": "부적 3",
-                  "charm4": "부적 4", "charm5": "부적 5", "charm6": "부적 6",
                   "flask1": "플라스크 1", "flask2": "플라스크 2"}
 
-# 한 번에 여러 개 끼는 슬롯. 반지는 2개, 부적은 1.0 기준 최대 6개까지.
+# 한 번에 여러 개 끼는 슬롯. 반지는 2개, 부적은 최대 3개까지.
 # 플라스크는 생명력 1칸·마나 1칸이 기본이라 2칸으로 둔다.
 # 새 아이템은 등록된 전부와 비교해서 더 약한 쪽과 교체하는 기준으로 본다.
 # 단, 플라스크는 생명력↔마나처럼 종류가 다르면 직접 교체 대상이 아니다.
 MULTI_SLOT_KEYS = {
     "ring": ("ring1", "ring2"),
-    "charm": ("charm1", "charm2", "charm3", "charm4", "charm5", "charm6"),
+    "charm": ("charm1", "charm2", "charm3"),
     "flask": ("flask1", "flask2"),
+}
+
+# 무기 세트 1/2 — 주무기와 보조 장비를 세트별로 따로 등록한다.
+# 새 무기는 두 세트 전부 비교해서 더 약한 세트와 교체하는 기준으로 본다.
+SET_SLOT_KEYS = {
+    "weapon": ("weapon1", "weapon2"),
+    "offhand": ("offhand1", "offhand2"),
 }
 
 
@@ -46,10 +54,26 @@ def slot_group(slot: str) -> str:
     return slot
 
 
+def allowed_gear_keys(item: Item) -> Tuple[str, ...]:
+    """이 아이템이 들어갈 수 있는 등록 칸 전부.
+
+    반지·부적·플라스크는 번호 칸, 무기·보조 장비는 세트 1/2 칸,
+    나머지는 자기 슬롯 한 칸이다.
+    """
+    if item.slot in MULTI_SLOT_KEYS:
+        return MULTI_SLOT_KEYS[item.slot]
+    group = slot_group(item.slot)
+    if group in SET_SLOT_KEYS:
+        return SET_SLOT_KEYS[group]
+    return (group,)
+
+
 def gear_label(key: str, item: Optional[Item] = None) -> str:
     if key in GEAR_KEY_LABEL:
         base = GEAR_KEY_LABEL[key]
-        if item is not None and key in ("weapon", "offhand"):
+        if item is not None and key in ("weapon", "offhand",
+                                         "weapon1", "weapon2",
+                                         "offhand1", "offhand2"):
             return f"{base}({item.slot_label})"
         if item is not None and key in MULTI_SLOT_KEYS["flask"] and item.slot == "flask":
             # 생명력/마나를 한눈에 구분하되, 같은 종류가 둘이어도 칸 번호로 가른다.
@@ -66,25 +90,42 @@ def normalize_gear(raw) -> Dict[str, str]:
     for key, text in raw.items():
         if isinstance(key, str) and isinstance(text, str) and text.strip():
             gear[key] = text
+    # 무기 세트 분리 전 설정(weapon/offhand 단일 키)은 세트 1로 옮긴다.
+    for old, new in (("weapon", "weapon1"), ("offhand", "offhand1")):
+        if old in gear:
+            gear.setdefault(new, gear.pop(old))
+            gear.pop(old, None)
+    # 부적은 최대 3개다. 예전에 4~6칸에 등록한 건 빈 부적 칸으로 옮긴다.
+    for old in ("charm4", "charm5", "charm6"):
+        if old in gear:
+            text = gear.pop(old)
+            for key in MULTI_SLOT_KEYS["charm"]:
+                if key not in gear:
+                    gear[key] = text
+                    break
     return gear
 
 
-def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str, Item]:
+def register_gear(gear: Dict[str, str], text: str,
+                  target_key: Optional[str] = None) -> Tuple[Dict[str, str], str, Item]:
     """아이템 원문을 현재 장비로 등록한 새 dict 와 등록 키를 돌려준다.
 
-    반지·부적·플라스크는 같은 이름이면 그 칸을 덮어쓰고, 아니면 빈 칸부터 채운다.
-    플라스크는 같은 종류(생명력/마나)가 이미 있으면 그 칸을 갱신해서,
-    새 생명력 플라스크를 등록했는데 옛 생명력 플라스크가 비교 대상으로 남지 않게 한다.
-    칸이 다 차 있으면 가장 먼저 등록한 칸을 교체한다. 교체한 칸은
-    dict 맨 뒤로 보내서 다음 등록 때는 그다음으로 오래된 칸이 교체된다
-    (예전 코드는 항상 ring1 만 덮어써서 ring2 가 영영 안 바뀌었다).
+    반지·부적·플라스크는 Ctrl+C 텍스트에 왼쪽/오른쪽 같은 칸 정보가 없어서
+    프로그램이 칸을 스스로 정확히 나눌 수 없다. 그래서 화면에서 사용자가
+    고른 칸(target_key)이 있으면 그 칸에만 등록하고, 다른 칸은 건드리지 않는다.
+    target_key 가 없을 때만 예전 자동 배정을 쓴다: 같은 이름이면 그 칸을
+    덮어쓰고, 아니면 빈 칸부터 채운다. 플라스크는 같은 종류(생명력/마나)가
+    이미 있으면 그 칸을 갱신한다. 칸이 다 차 있으면 가장 먼저 등록한 칸을
+    교체하는데, 이 자동 교체가 "등록할수록 자리가 바뀐다"는 혼란의 원인이었다.
     """
     item = parse_item(text)
     gear = dict(normalize_gear(gear))
-    if item.slot in MULTI_SLOT_KEYS:
-        keys = MULTI_SLOT_KEYS[item.slot]
-        target = None
-        if item.name:
+    keys = allowed_gear_keys(item)
+    if target_key is not None and target_key not in keys:
+        raise ValueError(f"{item.slot} 슬롯에 {target_key} 칸은 없다")
+    if len(keys) > 1:
+        target = target_key
+        if target is None and item.name:
             for key in keys:
                 if key in gear and parse_item(gear[key]).name == item.name:
                     target = key
@@ -105,19 +146,23 @@ def register_gear(gear: Dict[str, str], text: str) -> Tuple[Dict[str, str], str,
         if target is None:
             # dict 순서 = 등록 순서. 이 슬롯에서 가장 오래된 칸을 교체한다.
             target = next(k for k in gear if k in keys)
-        gear.pop(target, None)
+        if target_key is None:
+            # 자동 배정에서만 등록 순서를 갱신한다. 사용자가 고른 칸은
+            # 자리도 순서도 그대로 둬서 반지 1/2 가 흔들리지 않게 한다.
+            gear.pop(target, None)
         gear[target] = text
         return gear, target, item
-    key = slot_group(item.slot)
+    key = keys[0]
     gear[key] = text
     return gear, key, item
 
 
 def registered_items(gear: Dict[str, str]) -> List[Tuple[str, Item]]:
     """등록된 장비를 (키, 아이템) 목록으로. 표시 순서 고정."""
-    order = ["weapon", "offhand", "helmet", "body", "gloves", "boots",
+    order = ["weapon1", "offhand1", "weapon2", "offhand2",
+             "helmet", "body", "gloves", "boots",
              "amulet", "ring1", "ring2", "belt",
-             "charm1", "charm2", "charm3", "charm4", "charm5", "charm6",
+             "charm1", "charm2", "charm3",
              "flask1", "flask2", "jewel"]
     gear = normalize_gear(gear)
     keys = [k for k in order if k in gear] + [k for k in gear if k not in order]
@@ -128,7 +173,18 @@ def gear_summary(gear: Dict[str, str]) -> str:
     items = registered_items(gear)
     if not items:
         return "등록된 현재 장비 없음"
-    return " · ".join(gear_label(k, it) for k, it in items)
+    parts = []
+    for key, item in items:
+        label = gear_label(key, item)
+        # 반지·부적·플라스크는 칸 번호만으로는 어느 아이템인지 알 수 없어
+        # 이름까지 붙인다. (예: 반지 1(첫 반지) · 반지 2(둘째 반지))
+        if any(key in keys for keys in
+               list(MULTI_SLOT_KEYS.values()) + list(SET_SLOT_KEYS.values())):
+            name = item.name or item.base
+            if name:
+                label = f"{label}({name})"
+        parts.append(label)
+    return " · ".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -487,13 +543,10 @@ def find_comparison(gear: Dict[str, str], new: Item) -> Optional[Comparison]:
     등록된 같은 슬롯 장비가 없으면 None.
     """
     gear = normalize_gear(gear)
-    if new.slot in MULTI_SLOT_KEYS:
-        keys = [k for k in MULTI_SLOT_KEYS[new.slot] if k in gear]
-        if new.slot in gear:  # 옛 단일 키로 저장된 경우도 비교한다.
-            keys.append(new.slot)
-    else:
-        key = slot_group(new.slot)
-        keys = [key] if key in gear else []
+    # 반지·부적·플라스크는 번호 칸 전부, 무기·보조 장비는 세트 1/2 전부 비교한다.
+    keys = [k for k in allowed_gear_keys(new) if k in gear]
+    if new.slot in MULTI_SLOT_KEYS and new.slot in gear:
+        keys.append(new.slot)  # 옛 단일 키로 저장된 경우도 비교한다.
     if not keys:
         return None
     comps = [compare_items(parse_item(gear[k]), new, gear_key=k) for k in keys]

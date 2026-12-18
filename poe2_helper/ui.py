@@ -268,6 +268,10 @@ class DuelistHelperApp:
         self.last_item_text = ""
         # 현재 착용 장비 (슬롯키 → Ctrl+C 원문). 설정 파일에 저장돼 유지된다.
         self.current_gear = compare.normalize_gear(self.settings.get("current_gear"))
+        # 게임 장비창처럼 생긴 등록 칸 — 켜고 끌 수 있고 상태가 저장된다.
+        self.gear_grid_on = bool(self.settings.get("gear_grid_on", True))
+        self.gear_grid_buttons = {}
+        self.gear_selected_key = None
         # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
         self.eval_on = bool(self.settings.get("eval_on", True))
         # 메뉴 탭 상태 — 예전 guide_open 설정도 이어받는다(접었으면 아이템 화면).
@@ -1023,7 +1027,7 @@ class DuelistHelperApp:
     def _make_item_panel(self, parent) -> None:
         wrap = tk.Frame(parent, bg=self.c["bg"])
         wrap.grid(row=7, column=0, sticky="nsew", padx=10, pady=(4, 4))
-        wrap.rowconfigure(3, weight=1)
+        wrap.rowconfigure(4, weight=1)
         wrap.columnconfigure(0, weight=1)
         self.item_panel = wrap          # 감별 OFF 때 grid_remove 로 접는다
 
@@ -1059,18 +1063,22 @@ class DuelistHelperApp:
             gear_row, text="", bg=self.c["bg"], fg=self.c["soft"], font=(self.family, 8),
             anchor="w", justify="left")
         self.gear_label.grid(row=0, column=0, sticky="ew")
-        register = self._button(gear_row, "📌 현재 장비로 등록",
-                                self.on_register_gear, font_size=8)
-        register.grid(row=0, column=1, padx=2)
+        self.gear_register_button = self._button(
+            gear_row, "📌 현재 장비로 등록", self.on_register_gear, font_size=8)
+        self.gear_register_button.grid(row=0, column=1, padx=2)
         gear_clear = self._button(gear_row, "등록 지우기",
                                   self.on_clear_gear, font_size=8)
         gear_clear.grid(row=0, column=2, padx=2)
+        self.gear_grid_toggle_btn = self._button(
+            gear_row, "", self.on_toggle_gear_grid, font_size=8)
+        self.gear_grid_toggle_btn.grid(row=0, column=3, padx=2)
         self._refresh_gear_label()
 
-        self._make_kkamang_strip(wrap)
+        self._make_gear_grid(wrap)
+        self._make_kkamang_strip(wrap, row=3)
 
         box = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1, highlightbackground=self.c["border"])
-        box.grid(row=3, column=0, sticky="nsew", pady=(0, 2))
+        box.grid(row=4, column=0, sticky="nsew", pady=(0, 2))
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         frame, text = self._make_text(box, height=13, font_size=9)
@@ -1079,11 +1087,11 @@ class DuelistHelperApp:
         text.configure(state="disabled")
 
     # ------------------------------------------------------------------ 까망이 말풍선
-    def _make_kkamang_strip(self, wrap) -> None:
+    def _make_kkamang_strip(self, wrap, row=2) -> None:
         """아이템 칸 구석의 작은 까망이 + 말풍선. 창 크기는 그대로고
         감정 칸이 그만큼 줄어든다. 끄면 칸이 접혀 공간이 돌아온다."""
         strip = tk.Frame(wrap, bg=self.c["bg"])
-        strip.grid(row=2, column=0, sticky="ew", pady=(0, 3))
+        strip.grid(row=row, column=0, sticky="ew", pady=(0, 3))
         self.kkamang_strip = strip
         self.kkamang_canvas = tk.Canvas(
             strip, width=44, height=44, bg=self.c["bg"],
@@ -3363,6 +3371,174 @@ class DuelistHelperApp:
         self.settings["current_gear"] = self.current_gear
         _save_settings(self.settings)
         self._refresh_gear_label()
+        self._refresh_gear_grid()
+
+    # 게임 장비창과 비슷하게 배치한 등록 칸.
+    # (키, 이름, 행, 열, 행합침, 열합침) — 무기/보조는 세트 탭에 따라
+    # weapon1/offhand1 또는 weapon2/offhand2 로 바뀐다.
+    GEAR_GRID_SLOTS = (
+        ("weapon", "무기", 0, 0, 3, 1),
+        ("helmet", "투구", 0, 2, 1, 1),
+        ("offhand", "보조 장비", 0, 4, 3, 1),
+        ("amulet", "목걸이", 1, 3, 1, 1),
+        ("ring1", "반지 1", 2, 1, 1, 1),
+        ("body", "갑옷", 1, 2, 2, 1),
+        ("ring2", "반지 2", 2, 3, 1, 1),
+        ("gloves", "장갑", 3, 0, 1, 2),
+        ("belt", "벨트", 3, 2, 1, 1),
+        ("boots", "신발", 3, 3, 1, 2),
+        ("flask1", "생명력 플라스크", 4, 0, 1, 1),
+        ("flask2", "마나 플라스크", 4, 4, 1, 1),
+    )
+
+    def _make_gear_grid(self, wrap) -> None:
+        """장비 등록 칸 — 켜고 끌 수 있고, 칸을 누르면 그 칸에만 등록한다."""
+        panel = tk.Frame(wrap, bg=self.c["panel"], highlightthickness=1,
+                         highlightbackground=self.c["border"])
+        panel.grid(row=2, column=0, sticky="ew", pady=(0, 3))
+        self.gear_grid_panel = panel
+        self.gear_weapon_set = 1
+
+        # 무기 세트 1/2 탭 — 게임 장비창 위쪽 세트 전환과 같은 자리.
+        tabs = tk.Frame(panel, bg=self.c["panel"])
+        tabs.grid(row=0, column=0, columnspan=5, sticky="ew", padx=4, pady=(4, 2))
+        self.gear_set_buttons = {}
+        for set_no in (1, 2):
+            btn = self._button(tabs, f"무기 세트 {set_no}",
+                               lambda n=set_no: self.on_gear_weapon_set(n),
+                               font_size=8, pad=2)
+            btn.pack(side="left", padx=2)
+            self.gear_set_buttons[set_no] = btn
+        tk.Label(tabs, text="칸을 누르면 그 칸에만 등록돼",
+                 bg=self.c["panel"], fg=self.c["soft"],
+                 font=(self.family, 8)).pack(side="left", padx=6)
+
+        grid = tk.Frame(panel, bg=self.c["panel"])
+        grid.grid(row=1, column=0, columnspan=5, sticky="ew", padx=4, pady=(0, 4))
+        for col, weight in enumerate((3, 2, 3, 2, 3)):
+            grid.columnconfigure(col, weight=weight, uniform="gear")
+        for row, minsize in enumerate((54, 42, 42, 46, 42)):
+            grid.rowconfigure(row, minsize=minsize)
+        self.gear_grid_buttons = {}
+        for slot, label, row, col, rowspan, colspan in self.GEAR_GRID_SLOTS:
+            btn = tk.Button(
+                grid, text=label, font=(self.family, 8),
+                bg=self.c["alt"], fg=self.c["text"],
+                activebackground=self.c["accent"], activeforeground=self.c["bg"],
+                relief="flat", bd=0, highlightthickness=1,
+                highlightbackground=self.c["border"],
+                highlightcolor=self.c["accent"],
+                padx=2, pady=2, cursor="hand2", wraplength=110,
+                command=lambda s=slot: self.on_gear_slot_click(s))
+            btn.grid(row=row, column=col, rowspan=rowspan, columnspan=colspan,
+                     sticky="nsew", padx=2, pady=2)
+            self.gear_grid_buttons[slot] = btn
+        # 부적 3칸 — 게임처럼 아래 가운데 한 줄로.
+        charms = tk.Frame(grid, bg=self.c["panel"])
+        charms.grid(row=4, column=1, columnspan=3, sticky="nsew", padx=2, pady=2)
+        for i in range(3):
+            charms.columnconfigure(i, weight=1, uniform="charm")
+            key = f"charm{i + 1}"
+            btn = tk.Button(
+                charms, text=f"부적 {i + 1}", font=(self.family, 7),
+                bg=self.c["alt"], fg=self.c["text"],
+                activebackground=self.c["accent"], activeforeground=self.c["bg"],
+                relief="flat", bd=0, highlightthickness=1,
+                highlightbackground=self.c["border"],
+                highlightcolor=self.c["accent"],
+                padx=1, pady=2, cursor="hand2", wraplength=52,
+                command=lambda k=key: self.on_gear_slot_click(k))
+            btn.grid(row=0, column=i, sticky="nsew", padx=1)
+            self.gear_grid_buttons[key] = btn
+        self._apply_gear_grid_visibility()
+        self._refresh_gear_grid()
+
+    def _gear_grid_key(self, slot: str) -> str:
+        """화면 칸 → 실제 등록 키. 무기/보조는 지금 고른 세트를 따른다."""
+        if slot in ("weapon", "offhand"):
+            return f"{slot}{getattr(self, 'gear_weapon_set', 1)}"
+        return slot
+
+    def _apply_gear_grid_visibility(self) -> None:
+        panel = getattr(self, "gear_grid_panel", None)
+        if panel is not None:
+            if self.gear_grid_on:
+                panel.grid()
+            else:
+                panel.grid_remove()
+        btn = getattr(self, "gear_grid_toggle_btn", None)
+        if btn is not None:
+            btn.configure(text="🧩 장비 칸 끄기" if self.gear_grid_on
+                          else "🧩 장비 칸 켜기")
+
+    def on_toggle_gear_grid(self) -> None:
+        self.gear_grid_on = not self.gear_grid_on
+        self.settings["gear_grid_on"] = self.gear_grid_on
+        _save_settings(self.settings)
+        self._apply_gear_grid_visibility()
+        self._set_status("장비 칸을 켰어. 칸을 누르면 그 칸에만 등록돼."
+                         if self.gear_grid_on else "장비 칸을 껐어.")
+
+    def on_gear_weapon_set(self, set_no: int) -> None:
+        self.gear_weapon_set = set_no
+        self._refresh_gear_grid()
+        self._set_status(f"무기 세트 {set_no} 칸을 보고 있어. "
+                         "무기·보조 장비를 누르면 이 세트에 등록돼.")
+
+    def _refresh_gear_grid(self) -> None:
+        if not getattr(self, "gear_grid_buttons", None):
+            return
+        for set_no, btn in getattr(self, "gear_set_buttons", {}).items():
+            selected = set_no == getattr(self, "gear_weapon_set", 1)
+            btn.configure(bg=self.c["accent"] if selected else self.c["alt"],
+                          fg=self.c["bg"] if selected else self.c["text"])
+        labels = {slot: label for slot, label, *_ in self.GEAR_GRID_SLOTS}
+        for slot, btn in self.gear_grid_buttons.items():
+            key = self._gear_grid_key(slot)
+            label = labels.get(slot) or compare.gear_label(key)
+            if slot in ("weapon", "offhand"):
+                label = f"{label} {self.gear_weapon_set}"
+            text = self.current_gear.get(key)
+            if text:
+                item = items.parse_item(text)
+                name = item.name or item.base or "등록됨"
+                if len(name) > 14:
+                    name = name[:13] + "…"
+                btn.configure(text=f"{label}\n{name}", fg=self.c["text"],
+                              bg=self.c["panel"],
+                              highlightbackground=self.c["accent"])
+            else:
+                btn.configure(text=f"{label}\n빈 칸", fg=self.c["soft"],
+                              bg=self.c["alt"],
+                              highlightbackground=self.c["border"])
+            if key == self.gear_selected_key:
+                btn.configure(highlightbackground=self.c["accent"],
+                              highlightthickness=2)
+            else:
+                btn.configure(highlightthickness=1)
+
+    def on_gear_slot_click(self, slot: str) -> None:
+        """장비 칸을 눌러 그 칸에만 등록한다. 종류가 다르면 등록하지 않는다."""
+        key = self._gear_grid_key(slot)
+        self.gear_selected_key = key
+        self._refresh_gear_grid()
+        label = compare.gear_label(key)
+        text = self.last_item_text
+        if not text:
+            try:
+                text = self.root.clipboard_get()
+            except tk.TclError:
+                text = ""
+        if not text or not items.looks_like_item(text):
+            self._set_status(f"{label} 칸이야. 게임에서 그 장비를 Ctrl+C 한 뒤 "
+                             "이 칸을 다시 눌러줘.")
+            return
+        item = items.parse_item(text)
+        if key not in compare.allowed_gear_keys(item):
+            self._set_status(f"지금 복사한 건 {item.slot_label}라서 {label} 칸에 "
+                             "못 넣어. 칸 종류를 맞춰줘.")
+            return
+        self._register_gear_text(text, key)
 
     def on_register_gear(self) -> None:
         """지금 감정한(또는 클립보드의) 아이템을 현재 착용 장비로 등록한다."""
@@ -3379,7 +3555,40 @@ class DuelistHelperApp:
         if item.slot == "unknown":
             self._set_status("이건 장비 슬롯을 못 알아봤어. 착용 장비를 Ctrl+C 해줘.")
             return
-        self.current_gear, key, item = compare.register_gear(self.current_gear, text)
+        if len(compare.allowed_gear_keys(item)) > 1:
+            # 반지·부적·플라스크·무기 세트는 Ctrl+C 텍스트에 칸 정보가 없어
+            # 자동으로 나누면 등록할수록 자리가 바뀐다. 어느 칸에 넣을지
+            # 사용자가 직접 고르게 하고, 고른 칸만 바꾼다.
+            self._choose_gear_slot(text, item)
+            return
+        self._register_gear_text(text)
+
+    def _choose_gear_slot(self, text, item) -> None:
+        menu = tk.Menu(self.root, tearoff=0)
+        self.gear_slot_menu = menu
+        for key in compare.allowed_gear_keys(item):
+            current_text = self.current_gear.get(key)
+            if current_text:
+                current = items.parse_item(current_text)
+                label = (f"{compare.gear_label(key, current)}에 등록"
+                         f" · 지금: {current.name or current.base}")
+            else:
+                label = f"{compare.gear_label(key, item)}에 등록 · 지금: 빈 칸"
+            menu.add_command(
+                label=label,
+                command=lambda key=key: self._register_gear_text(text, key))
+        button = getattr(self, "gear_register_button", self.root)
+        try:
+            x = button.winfo_rootx()
+            y = button.winfo_rooty() + button.winfo_height()
+        except Exception:
+            x = y = 0
+        menu.tk_popup(x, y)
+        self._set_status("어느 칸에 등록할지 골라줘. 고른 칸만 바뀌고 나머지는 그대로야.")
+
+    def _register_gear_text(self, text, target_key=None) -> None:
+        self.current_gear, key, item = compare.register_gear(
+            self.current_gear, text, target_key=target_key)
         self._save_gear()
         name = item.name or item.base
         self._kkamang_say(decor.KKAMANG_REGISTERED)
