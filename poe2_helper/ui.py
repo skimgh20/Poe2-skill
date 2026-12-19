@@ -43,6 +43,7 @@ import shutil
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 import tkinter as tk
 from tkinter import font as tkfont
@@ -3941,7 +3942,31 @@ class DuelistHelperApp:
         self.root.destroy()
 
 
+def _crash_log_path() -> str:
+    path = _settings_path()
+    if not path:
+        return ""
+    return os.path.join(os.path.dirname(path), "crash.log")
+
+
+def _write_crash_log(exc_type, exc, tb) -> None:
+    """튕겼을 때 원인을 남긴다. 오류 창 없이 사라져도 기록이 남게."""
+    try:
+        path = _crash_log_path()
+        if not path:
+            return
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"\n[{stamp}] v{__version__}\n")
+            fh.write("".join(traceback.format_exception(exc_type, exc, tb)))
+    except Exception:
+        pass
+
+
 def run() -> None:
     root = tk.Tk()
+    # 클릭 처리 중 오류가 나도 창이 사라지지 않게 기록만 남기고 계속 돈다.
+    root.report_callback_exception = _write_crash_log
+    sys.excepthook = _write_crash_log
     DuelistHelperApp(root)
     root.mainloop()
