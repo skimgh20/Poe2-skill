@@ -235,7 +235,7 @@ MOD_PATTERNS: List[Tuple[str, str, re.Pattern]] = [
     ("lightning_res", _EN, re.compile(r"\+?(\d+)% to lightning resistance", re.I)),
     ("chaos_res", _KR, re.compile(r"카오스 저항\s*\+?\s*(\d+)")),
     ("chaos_res", _EN, re.compile(r"\+?(\d+)% to chaos resistance", re.I)),
-    ("all_res", _KR, re.compile(r"모든 원소 저항\s*\+?\s*(\d+)")),
+    ("all_res", _KR, re.compile(r"(?:모든 )?원소 저항\s*\+?\s*(\d+)")),
     ("all_res", _EN, re.compile(r"\+?(\d+)% to all elemental resistances", re.I)),
     # --- 이동/방어 ---
     ("move_speed", _KR, re.compile(r"이동 속도\s*(\d+(?:\.\d+)?)\s*%\s*증가")),
@@ -327,7 +327,7 @@ MOD_PATTERNS: List[Tuple[str, str, re.Pattern]] = [
     ("flask", _EN, re.compile(r"flask.{0,20}(recovery|charges)", re.I)),
     ("companion", _KR, re.compile(r"소환수|반려수|종자")),
     ("companion", _EN, re.compile(r"companion|minion|squire", re.I)),
-    ("stun", _KR, re.compile(r"기절 축적")),
+    ("stun", _KR, re.compile(r"기절 (?:축적|한계치)")),
     ("stun", _EN, re.compile(r"stun buildup|stun threshold", re.I)),
 ]
 

@@ -526,3 +526,26 @@ class RuneMarkTest(unittest.TestCase):
         self.assertIn("물리 피해 30% 증가 (룬)", report)
         self.assertIn("소켓 2개 (룬 박힘)", report)
         self.assertNotIn("홈: S S", report)
+
+
+class RuneAuditTest(unittest.TestCase):
+    def test_all_rune_mod_lines_recognised(self):
+        from poe2_helper.items import parse_item
+        lines = [
+            "화염 저항 +12% (rune)", "냉기 저항 +12% (rune)",
+            "번개 저항 +12% (rune)", "카오스 저항 +7% (rune)",
+            "생명력 최대치 +20 (rune)", "마나 최대치 +25 (rune)",
+            "방어도 15% 증가 (rune)", "회피 15% 증가 (rune)",
+            "에너지 보호막 15% 증가 (rune)", "물리 피해 15% 증가 (rune)",
+            "이동 속도 5% 증가 (rune)", "힘 +5 (rune)",
+            "민첩 +5 (rune)", "지능 +5 (rune)",
+            "기절 한계치 15% 증가 (rune)", "원소 저항 +8% (rune)",
+            "모든 원소 저항 +8% (rune)",
+        ]
+        for line in lines:
+            text = ("아이템 종류: 투구\n아이템 희귀도: 희귀\n테스트\n구슬 관\n"
+                    f"--------\n홈: S\n--------\n{line}\n")
+            item = parse_item(text)
+            self.assertTrue(item.mods, line)
+            self.assertEqual(item.unknown_lines, [], line)
+            self.assertTrue(item.mods[0].text.endswith("(룬)"), line)
