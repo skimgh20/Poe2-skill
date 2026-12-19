@@ -68,6 +68,29 @@ def allowed_gear_keys(item: Item) -> Tuple[str, ...]:
     return (group,)
 
 
+def bulk_target_key(item: Item, counts: Dict[str, int],
+                    weapon_set: int = 1) -> Optional[str]:
+    """일괄 등록 모드에서 복사한 아이템이 들어갈 칸.
+
+    반지·부적은 복사한 순서대로 1번 칸부터 채운다(counts 가 그 순서를
+    기억한다). 플라스크는 종류로 가르고, 무기·보조는 지금 보는 세트에
+    넣는다. 장비가 아니면 None.
+    """
+    if item.slot == "unknown":
+        return None
+    if item.slot == "flask":
+        return "flask2" if item.flask_type == "mana" else "flask1"
+    if item.slot in MULTI_SLOT_KEYS:
+        keys = MULTI_SLOT_KEYS[item.slot]
+        seen = counts.get(item.slot, 0)
+        counts[item.slot] = seen + 1
+        return keys[seen % len(keys)]
+    group = slot_group(item.slot)
+    if group in SET_SLOT_KEYS:
+        return f"{group}{2 if weapon_set == 2 else 1}"
+    return group
+
+
 def gear_label(key: str, item: Optional[Item] = None) -> str:
     if key in GEAR_KEY_LABEL:
         base = GEAR_KEY_LABEL[key]

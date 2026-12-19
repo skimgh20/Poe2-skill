@@ -468,3 +468,33 @@ class PresentComparisonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BulkTargetKeyTest(unittest.TestCase):
+    def _item(self, text):
+        from poe2_helper.items import parse_item
+        return parse_item(text)
+
+    def test_rings_fill_in_copy_order(self):
+        from poe2_helper.compare import bulk_target_key
+        ring = self._item("아이템 종류: 반지\n아이템 희귀도: 희귀\n테스트 반지\n루비 반지\n화염 저항 +20%")
+        counts = {}
+        self.assertEqual(bulk_target_key(ring, counts), "ring1")
+        self.assertEqual(bulk_target_key(ring, counts), "ring2")
+
+    def test_charms_fill_three_slots(self):
+        from poe2_helper.compare import bulk_target_key
+        charm = self._item("아이템 종류: 호신부\n아이템 희귀도: 일반\n루비 호신부\n화염 저항 +25%")
+        counts = {}
+        self.assertEqual([bulk_target_key(charm, counts) for _ in range(3)],
+                         ["charm1", "charm2", "charm3"])
+
+    def test_flask_by_type_and_weapon_set(self):
+        from poe2_helper.compare import bulk_target_key
+        life = self._item("아이템 종류: 생명력 플라스크\n아이템 희귀도: 마법\n튼튼한 생명력 플라스크")
+        mana = self._item("아이템 종류: 마나 플라스크\n아이템 희귀도: 마법\n튼튼한 마나 플라스크")
+        self.assertEqual(bulk_target_key(life, {}), "flask1")
+        self.assertEqual(bulk_target_key(mana, {}), "flask2")
+        mace = self._item("아이템 종류: 양손 철퇴\n아이템 희귀도: 희귀\n테스트 대망치\n납빛 대망치\n물리 피해: 10-20")
+        self.assertEqual(bulk_target_key(mace, {}, weapon_set=1), "weapon1")
+        self.assertEqual(bulk_target_key(mace, {}, weapon_set=2), "weapon2")

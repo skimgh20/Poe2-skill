@@ -281,6 +281,10 @@ class DuelistHelperApp:
         self.gear_grid_on = bool(self.settings.get("gear_grid_on", True))
         self.gear_grid_buttons = {}
         self.gear_selected_key = None
+        # 일괄 등록 모드 — 켜면 Ctrl+C 할 때마다 맞는 칸에 자동 등록된다.
+        self.gear_bulk_on = False
+        self.gear_bulk_counts = {}
+        self.gear_bulk_total = 0
         # 감별(아이템 평가) 마스터 스위치 — OFF 면 패널을 접고 Ctrl+C 감지를 끈다.
         self.eval_on = bool(self.settings.get("eval_on", True))
         # 메뉴 탭 상태 — 예전 guide_open 설정도 이어받는다(접었으면 아이템 화면).
@@ -1082,6 +1086,9 @@ class DuelistHelperApp:
         self.gear_grid_toggle_btn = self._button(
             gear_row, "", self.on_toggle_gear_grid, font_size=8)
         self.gear_grid_toggle_btn.grid(row=0, column=3, padx=2)
+        self.gear_bulk_button = self._button(
+            gear_row, "📋 일괄 등록", self.on_toggle_gear_bulk, font_size=8)
+        self.gear_bulk_button.grid(row=0, column=4, padx=2)
         self._refresh_gear_label()
 
         self._make_gear_grid(wrap)
@@ -3542,6 +3549,38 @@ class DuelistHelperApp:
         self._set_status("장비 칸을 켰어. 칸을 누르면 그 칸에만 등록돼."
                          if self.gear_grid_on else "장비 칸을 껐어.")
 
+    def on_toggle_gear_bulk(self) -> None:
+        """일괄 등록 켜기/끄기. 켜면 복사할 때마다 맞는 칸에 자동 등록."""
+        self.gear_bulk_on = not self.gear_bulk_on
+        self.gear_bulk_counts = {}
+        self.gear_bulk_total = 0
+        btn = getattr(self, "gear_bulk_button", None)
+        if btn is not None:
+            btn.configure(text="📋 일괄 등록 중… (끄기)" if self.gear_bulk_on
+                          else "📋 일괄 등록")
+        if self.gear_bulk_on:
+            self._set_status("일괄 등록 켰어. 게임에서 착용 장비를 하나씩 "
+                             "Ctrl+C 해줘. 반지·부적은 복사한 순서대로 "
+                             "1번 칸부터 들어가. 다 하면 버튼 다시 눌러서 꺼줘.")
+        else:
+            self._set_status("일괄 등록 껐어. 이제 Ctrl+C 하면 평소처럼 감정해.")
+
+    def _bulk_register(self, text: str) -> bool:
+        item = items.parse_item(text)
+        key = compare.bulk_target_key(
+            item, self.gear_bulk_counts,
+            weapon_set=getattr(self, "gear_weapon_set", 1))
+        if key is None:
+            return False
+        self.current_gear, key, item = compare.register_gear(
+            self.current_gear, text, target_key=key)
+        self._save_gear()
+        self.gear_bulk_total += 1
+        name = item.name or item.base
+        self._set_status(f"📋 일괄 등록 {self.gear_bulk_total}개째 · "
+                         f"{compare.gear_label(key, item)} ← {name}")
+        return True
+
     def on_gear_weapon_set(self, set_no: int) -> None:
         self.gear_weapon_set = set_no
         self._refresh_gear_grid()
@@ -3882,7 +3921,8 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 클립보드 폴링
     def _poll_clipboard(self) -> None:
         self._poll_job = self.root.after(POLL_MS, self._poll_clipboard)
-        if not self.eval_on or not self.auto_clip_var.get():
+        if not self.gear_bulk_on and (not self.eval_on
+                                      or not self.auto_clip_var.get()):
             return
         seq = _clipboard_sequence()
         if seq is not None and seq == self._last_clip_seq:
@@ -3907,6 +3947,8 @@ class DuelistHelperApp:
             return
         self._last_clip = text
         if items.looks_like_item(text):
+            if self.gear_bulk_on and self._bulk_register(text):
+                return
             self.evaluate_text(text, auto=True)
 
     # ------------------------------------------------------------------ 종료
