@@ -74,6 +74,7 @@ class UpdateUiTest(ui_fixture.FakeTkUiTest):
         self.root.after = lambda ms, fn=None, *a: fn() if fn else None
         try:
             self.app.on_update_click()
+            self.app._drain_ui_queue()  # 워커 결과는 큐를 거쳐 UI 에서 실행
         finally:
             self.ui.threading.Thread = orig_thread
             self.root.after = orig_after
@@ -108,6 +109,7 @@ class UpdateUiTest(ui_fixture.FakeTkUiTest):
         self.root.after = lambda ms, fn=None, *a: fn() if fn else None
         try:
             self.app.on_update_click()
+            self.app._drain_ui_queue()  # 워커 결과는 큐를 거쳐 UI 에서 실행
         finally:
             self.ui.updater.apply_update = orig_apply
             self.ui.threading.Thread = orig_thread
@@ -115,6 +117,41 @@ class UpdateUiTest(ui_fixture.FakeTkUiTest):
         self.assertFalse(self.app._update_busy)
         self.assertIn("실패", self.app.status_var.get())
         self.assertIn("v9.9.9", self.app.update_btn.options["text"])
+
+    def test_worker_result_goes_through_queue_not_root_after(self):
+        # 워커 스레드가 root.after 를 직접 부르면 tkinter 가 멈추거나
+        # 창이 사라질 수 있다 — 결과는 큐에 쌓이고 폴링에서만 실행돼야 한다.
+        ran = []
+        self.app._post_ui(lambda: ran.append(True))
+        self.assertEqual(ran, [])
+        self.app._drain_ui_queue()
+        self.assertEqual(ran, [True])
+
+    def test_price_check_failure_reports_instead_of_stuck(self):
+        import types
+        self.app.last_eval = types.SimpleNamespace(item=object())
+        orig_price = self.ui.trade.price_check
+        orig_thread = self.ui.threading.Thread
+
+        def boom(item):
+            raise RuntimeError("network down")
+
+        class ImmediateThread:
+            def __init__(self, target=None, daemon=None):
+                self._target = target
+
+            def start(self):
+                self._target()
+
+        self.ui.trade.price_check = boom
+        self.ui.threading.Thread = ImmediateThread
+        try:
+            self.app.on_price_check()
+            self.app._drain_ui_queue()
+        finally:
+            self.ui.trade.price_check = orig_price
+            self.ui.threading.Thread = orig_thread
+        self.assertIn("실패", self.app.status_var.get())
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ MAIN_PATH = os.path.join(ROOT, "main.py")
 STDLIB_OK = {
     "tkinter", "json", "os", "sys", "ctypes", "typing", "dataclasses", "re", "textwrap",
     "__future__", "threading", "traceback", "webbrowser", "shutil", "math", "time",
+    "queue", "faulthandler",  # 워커→UI 큐, 네이티브 충돌 기록
     "winsound",  # 윈도우 전용 표준 라이브러리(채팅 알림음)
 }
 

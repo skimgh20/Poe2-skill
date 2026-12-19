@@ -35,9 +35,11 @@
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import math
 import os
+import queue
 import re
 import shutil
 import sys
@@ -262,6 +264,12 @@ class DuelistHelperApp:
         self._asc_draw_job = None
         self._poll_job: Optional[str] = None
         self._hotkey_job: Optional[str] = None
+        # 백그라운드 스레드(시세·업데이트)가 UI 에 결과를 넘기는 큐.
+        # tkinter 는 스레드 안전하지 않아 워커에서 root.after 를 직접
+        # 부르면 창이 멈추거나 사라질 수 있다 — 채팅·단축키와 같은
+        # 방식으로 큐에 넣고 UI 스레드 폴링에서만 실행한다.
+        self._ui_queue: "queue.Queue" = queue.Queue()
+        self._ui_poll_job: Optional[str] = None
         self._full_geometry: Optional[str] = None
         self._closing = False
         self.mini = False
@@ -362,6 +370,7 @@ class DuelistHelperApp:
         self._render_item_hint()
         self._poll_clipboard()
         self._poll_chat()
+        self._poll_ui_queue()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         # 업데이트 찌꺼기(.old.exe 등)와 옛 이름 복사본 정리.
         # 업데이트 직후엔 옛 프로세스가 아직 살아 있어 .old.exe 가 잠겨
@@ -3723,6 +3732,24 @@ class DuelistHelperApp:
         self._set_status(f"{mode} 감정 · {final.label} · {item.slot_label} · "
                          f"{item.rarity_label} · ilvl {ilvl}")
 
+    # ------------------------------------------------------------------ 워커 → UI 큐
+    def _post_ui(self, fn) -> None:
+        """워커 스레드에서 안전하게 UI 작업을 예약한다(큐에 넣기만)."""
+        self._ui_queue.put(fn)
+
+    def _poll_ui_queue(self) -> None:
+        self._ui_poll_job = self.root.after(50, self._poll_ui_queue)
+        self._drain_ui_queue()
+
+    def _drain_ui_queue(self) -> None:
+        while True:
+            try:
+                fn = self._ui_queue.get_nowait()
+            except queue.Empty:
+                return
+            if not self._closing:
+                fn()
+
     def on_price_check(self) -> None:
         if not self.last_eval:
             self._set_status("먼저 아이템을 Ctrl+C 로 감정해줘")
@@ -3731,8 +3758,14 @@ class DuelistHelperApp:
         self._set_status("💰 거래소 시세 조회 중…")
 
         def work():
-            lines, link = trade.price_check(item)
-            self.root.after(0, lambda: self._show_price(lines, link))
+            try:
+                lines, link = trade.price_check(item)
+            except Exception:
+                # 조회가 터져도 "조회 중"에 멈춰 있지 않게 실패를 알린다.
+                self._post_ui(lambda: self._set_status(
+                    "💰 시세 조회에 실패했어. 잠시 뒤 다시 눌러줘"))
+                return
+            self._post_ui(lambda: self._show_price(lines, link))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3762,10 +3795,7 @@ class DuelistHelperApp:
 
         def work():
             result = updater.check_for_update()
-            try:
-                self.root.after(0, lambda: self._on_update_checked(result, manual))
-            except Exception:
-                self._update_busy = False
+            self._post_ui(lambda: self._on_update_checked(result, manual))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3806,36 +3836,22 @@ class DuelistHelperApp:
             if pct == self._update_progress_pct:
                 return
             self._update_progress_pct = pct
-            try:
-                self.root.after(
-                    0, lambda p=pct: self._set_status(
-                        f"⬇ {release.tag} 다운로드 중… {p}%"))
-            except Exception:
-                pass
+            self._post_ui(lambda p=pct: self._set_status(
+                f"⬇ {release.tag} 다운로드 중… {p}%"))
 
         def work():
             try:
                 updater.apply_update(release, progress=progress)
             except updater.UpdateError as exc:
                 message = str(exc)
-                try:
-                    self.root.after(0, lambda: self._on_update_failed(message))
-                except Exception:
-                    self._update_busy = False
+                self._post_ui(lambda: self._on_update_failed(message))
                 return
             except Exception:
-                try:
-                    self.root.after(
-                        0, lambda: self._on_update_failed(
-                            "업데이트에 실패했어. 다시 눌러줘."))
-                except Exception:
-                    self._update_busy = False
+                self._post_ui(lambda: self._on_update_failed(
+                    "업데이트에 실패했어. 다시 눌러줘."))
                 return
             # 새 버전이 이미 실행됐다 — 설정을 저장하고 이 앱은 종료한다.
-            try:
-                self.root.after(0, self._restart_for_update)
-            except Exception:
-                self._update_busy = False
+            self._post_ui(self._restart_for_update)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3905,7 +3921,8 @@ class DuelistHelperApp:
         self.close_gear_window()
         self.close_options_window()
         for job in (self._poll_job, self._hotkey_job, self._chat_poll_job,
-                    self._tree_draw_job, self._asc_draw_job):
+                    self._tree_draw_job, self._asc_draw_job,
+                    self._ui_poll_job):
             try:
                 if job is not None:
                     self.root.after_cancel(job)
@@ -3914,6 +3931,7 @@ class DuelistHelperApp:
         self._poll_job = None
         self._hotkey_job = None
         self._chat_poll_job = None
+        self._ui_poll_job = None
         try:
             if self.hotkey is not None:
                 self.hotkey.close()          # UnregisterHotKey
@@ -3963,10 +3981,32 @@ def _write_crash_log(exc_type, exc, tb) -> None:
         pass
 
 
+_crash_log_fh = None
+
+
+def _install_crash_logging() -> None:
+    """파이썬 예외뿐 아니라 스레드 예외·네이티브 충돌까지 crash.log 에 남긴다.
+
+    창이 오류 창 없이 사라지는 경우(네이티브 충돌 등)는 콜백 예외
+    기록만으로는 아무것도 안 남을 수 있어 faulthandler 까지 건다.
+    """
+    global _crash_log_fh
+    sys.excepthook = _write_crash_log
+    threading.excepthook = lambda args: _write_crash_log(
+        args.exc_type, args.exc_value, args.exc_traceback)
+    try:
+        path = _crash_log_path()
+        if path:
+            _crash_log_fh = open(path, "a", encoding="utf-8")
+            faulthandler.enable(file=_crash_log_fh)
+    except Exception:
+        pass
+
+
 def run() -> None:
+    _install_crash_logging()
     root = tk.Tk()
     # 클릭 처리 중 오류가 나도 창이 사라지지 않게 기록만 남기고 계속 돈다.
     root.report_callback_exception = _write_crash_log
-    sys.excepthook = _write_crash_log
     DuelistHelperApp(root)
     root.mainloop()
