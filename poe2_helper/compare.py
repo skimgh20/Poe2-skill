@@ -222,6 +222,62 @@ def gear_summary(gear: Dict[str, str]) -> str:
     return summary
 
 
+def gear_report(gear: Dict[str, str], build_name: str = "") -> str:
+    """등록 장비 전체를 한눈에 보는 텍스트. AI에게 붙여넣어 물어보기 좋다.
+
+    합계는 장비 옵션만 더한 값이라 패시브·레벨 기본값은 빠져 있다.
+    호신부 저항은 조건부라 합계에서 빼고 따로 적는다.
+    """
+    items = registered_items(gear)
+    if not items:
+        return "등록된 현재 장비 없음"
+    totals = {"life": 0.0, "mana": 0.0, "str": 0.0, "dex": 0.0, "int": 0.0,
+              "fire_res": 0.0, "cold_res": 0.0, "lightning_res": 0.0,
+              "chaos_res": 0.0, "move_speed": 0.0}
+    defence = {"armour": 0.0, "evasion": 0.0, "energy_shield": 0.0}
+    for key, item in items:
+        if key.startswith(("charm", "flask")):
+            continue
+        for name in totals:
+            totals[name] += (_res(item, name) if name.endswith("_res")
+                             else item.value(name))
+        for name in defence:
+            defence[name] += item.base_stats.get(name, 0.0)
+    lines = ["[PoE2 현재 장비]"]
+    if build_name:
+        lines.append(f"빌드: {build_name}")
+    lines.append(
+        f"장비 합계(패시브 제외): 생명력 +{totals['life']:.0f} · "
+        f"마나 +{totals['mana']:.0f} · 힘 +{totals['str']:.0f} · "
+        f"민첩 +{totals['dex']:.0f} · 지능 +{totals['int']:.0f}")
+    lines.append(
+        f"저항 합계(호신부 제외): 화염 {totals['fire_res']:.0f}% · "
+        f"냉기 {totals['cold_res']:.0f}% · 번개 {totals['lightning_res']:.0f}% · "
+        f"카오스 {totals['chaos_res']:.0f}%")
+    lines.append(
+        f"방어 합계: 방어도 {defence['armour']:.0f} · 회피 {defence['evasion']:.0f} · "
+        f"에너지 보호막 {defence['energy_shield']:.0f} · "
+        f"이동 속도 +{totals['move_speed']:.0f}%")
+    lines.append("")
+    for key, item in items:
+        name = item.name or item.base or "(이름 없음)"
+        lines.append(f"[{gear_label(key, item)}] {name} ({item.base})")
+        stats = []
+        if item.phys_dps:
+            stats.append(f"물리 DPS {item.phys_dps:.0f}")
+        for stat_key, label in (("armour", "방어도"), ("evasion", "회피"),
+                                ("energy_shield", "에너지 보호막")):
+            if item.base_stats.get(stat_key):
+                stats.append(f"{label} {item.base_stats[stat_key]:.0f}")
+        if stats:
+            lines.append("  " + " · ".join(stats))
+        for mod in item.mods:
+            lines.append(f"  - {mod.text}")
+        for line in item.unknown_lines:
+            lines.append(f"  - {line}")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # 수치 뽑기
 # ---------------------------------------------------------------------------

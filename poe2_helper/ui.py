@@ -3443,6 +3443,9 @@ class DuelistHelperApp:
             self.close_gear_window if detached else self.open_gear_window,
             font_size=8, pad=2)
         detach.pack(side="right", padx=2)
+        report = self._button(tabs, "📋 요약 복사", self.on_copy_gear_report,
+                              font_size=8, pad=2)
+        report.pack(side="right", padx=2)
 
         grid = tk.Frame(panel, bg=self.c["panel"])
         grid.grid(row=1, column=0, columnspan=5, sticky="ew", padx=4, pady=(0, 2))
@@ -3580,6 +3583,19 @@ class DuelistHelperApp:
         self._set_status(f"📋 일괄 등록 {self.gear_bulk_total}개째 · "
                          f"{compare.gear_label(key, item)} ← {name}")
         return True
+
+    def on_copy_gear_report(self) -> None:
+        """등록 장비 전체 요약을 클립보드에 복사한다(AI에게 붙여넣기용)."""
+        if not self.current_gear:
+            self._set_status("등록된 장비가 없어. 먼저 일괄 등록으로 넣어줘.")
+            return
+        build = data.get_build(self.build_id)
+        text = compare.gear_report(self.current_gear,
+                                   build_name=build.get("name", ""))
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self._set_status("📋 장비 요약을 복사했어. AI 채팅에 붙여넣으면 "
+                         "장비 전체를 한눈에 보고 답해줄 거야.")
 
     def on_gear_weapon_set(self, set_no: int) -> None:
         self.gear_weapon_set = set_no

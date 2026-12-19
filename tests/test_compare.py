@@ -498,3 +498,19 @@ class BulkTargetKeyTest(unittest.TestCase):
         mace = self._item("아이템 종류: 양손 철퇴\n아이템 희귀도: 희귀\n테스트 대망치\n납빛 대망치\n물리 피해: 10-20")
         self.assertEqual(bulk_target_key(mace, {}, weapon_set=1), "weapon1")
         self.assertEqual(bulk_target_key(mace, {}, weapon_set=2), "weapon2")
+
+
+class GearReportTest(unittest.TestCase):
+    def test_report_totals_and_slots(self):
+        from poe2_helper.compare import gear_report
+        gear = {
+            "helmet": "아이템 종류: 투구\n아이템 희귀도: 희귀\n테스트 투구\n구슬 관\n--------\n최대 생명력 +80\n화염 저항 +20%",
+            "ring1": "아이템 종류: 반지\n아이템 희귀도: 희귀\n테스트 반지\n루비 반지\n--------\n최대 생명력 +40\n모든 원소 저항 +10%",
+            "charm1": "아이템 종류: 호신부\n아이템 희귀도: 일반\n루비 호신부\n--------\n화염 저항 +25%",
+        }
+        report = gear_report(gear, build_name="산산조각 타이탄")
+        self.assertIn("산산조각 타이탄", report)
+        self.assertIn("생명력 +120", report)
+        self.assertIn("화염 30%", report)  # 호신부 25%는 합계 제외
+        self.assertIn("[투구] 테스트 투구", report)
+        self.assertIn("[부적 1] 루비 호신부", report)
