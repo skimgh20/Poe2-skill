@@ -3970,6 +3970,11 @@ class DuelistHelperApp:
     # ------------------------------------------------------------------ 종료
     def on_close(self) -> None:
         self._closing = True
+        # 정리 작업 동안 창이 멈춘 것처럼 보이지 않게 먼저 숨긴다.
+        try:
+            self.root.withdraw()
+        except Exception:
+            pass
         if self.chat_client is not None:
             self.chat_client.stop()
             self.chat_client = None

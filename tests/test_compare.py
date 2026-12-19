@@ -549,3 +549,16 @@ class RuneAuditTest(unittest.TestCase):
             self.assertTrue(item.mods, line)
             self.assertEqual(item.unknown_lines, [], line)
             self.assertTrue(item.mods[0].text.endswith("(룬)"), line)
+
+
+class ConcatenatedItemsTest(unittest.TestCase):
+    def test_two_items_concatenated_takes_last(self):
+        from poe2_helper.items import parse_item
+        weapon = ("아이템 종류: 양손 철퇴\n아이템 희귀도: 희귀\n소름 끼치는 포효\n납빛 대망치\n"
+                  "--------\n물리 피해: 103-147 (augmented)\n초당 공격 횟수: 1.10\n")
+        boots = ("아이템 종류: 장화\n아이템 희귀도: 희귀\n해골 리그\n털가죽 레깅스\n"
+                 "--------\n방어도: 73\n--------\n생명력 최대치 +78\n이동 속도 20% 증가\n")
+        item = parse_item(weapon + "\n" + boots)
+        self.assertEqual(item.name, "해골 리그")
+        self.assertEqual(item.slot, "boots")
+        self.assertNotIn("phys_min", item.base_stats)

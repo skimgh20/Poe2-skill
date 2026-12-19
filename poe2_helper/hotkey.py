@@ -170,7 +170,7 @@ class GlobalHotkey:
         self._stop.set()
         thread = self._thread
         if thread is not None and thread.is_alive():
-            thread.join(1.0)
+            thread.join(0.2)
         self._thread = None
         self.registered = False
 

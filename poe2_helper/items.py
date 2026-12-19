@@ -666,6 +666,10 @@ def parse_item(text: str) -> Item:
         return item
 
     clean = text.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
+    # 아이템 두 개가 한 텍스트에 붙어 오면 마지막 아이템만 읽는다.
+    starts = [m.start() for m in re.finditer(r"(?m)^(?:아이템 종류|Item Class)\s*:", clean)]
+    if len(starts) > 1:
+        clean = clean[starts[-1]:]
     item.lang = "en" if ("Rarity:" in clean or "Item Class:" in clean) and "아이템 희귀도" not in clean else "kr"
 
     lines = clean.split("\n")
