@@ -733,6 +733,12 @@ def parse_item(text: str) -> Item:
 
         norm = _norm_line(line)
 
+        # 소켓(홈) 줄 — "홈: S S" 처럼 S 개수가 소켓 수다.
+        m = re.match(r"^(?:홈|소켓|sockets?)\s*:\s*(.*)$", norm, re.I)
+        if m:
+            item.base_stats["sockets"] = float(m.group(1).upper().count("S"))
+            continue
+
         # 아이템 레벨 / 퀄리티
         m = re.match(r"^아이템 레벨:?\s*(\d+)", norm) or re.match(r"^item level:?\s*(\d+)", norm, re.I)
         if m:
@@ -797,6 +803,8 @@ def parse_item(text: str) -> Item:
         if mod is None and item.lang == "kr":
             mod = _match_mod(norm, "en")
         if mod is not None:
+            if "(rune)" in line.lower():
+                mod.text = f"{mod.text} (룬)"
             item.mods.append(mod)
         else:
             item.unknown_lines.append(line)

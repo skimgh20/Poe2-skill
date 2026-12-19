@@ -269,6 +269,12 @@ def gear_report(gear: Dict[str, str], build_name: str = "") -> str:
                                 ("energy_shield", "에너지 보호막")):
             if item.base_stats.get(stat_key):
                 stats.append(f"{label} {item.base_stats[stat_key]:.0f}")
+        sockets = item.base_stats.get("sockets")
+        if sockets:
+            rune_mods = [m for m in item.mods if m.text.endswith("(룬)")]
+            stats.append(f"소켓 {sockets:.0f}개"
+                         + (" (룬 박힘)" if rune_mods
+                            else " (비어 있음)"))
         if stats:
             lines.append("  " + " · ".join(stats))
         for mod in item.mods:

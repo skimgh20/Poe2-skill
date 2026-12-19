@@ -514,3 +514,15 @@ class GearReportTest(unittest.TestCase):
         self.assertIn("화염 30%", report)  # 호신부 25%는 합계 제외
         self.assertIn("[투구] 테스트 투구", report)
         self.assertIn("[부적 1] 루비 호신부", report)
+
+
+class RuneMarkTest(unittest.TestCase):
+    def test_rune_mod_marked_and_sockets_counted(self):
+        from poe2_helper.compare import gear_report
+        weapon = ("아이템 종류: 양손 철퇴\n아이템 희귀도: 희귀\n테스트 포효\n납빛 대망치\n"
+                  "--------\n물리 피해: 103-147 (augmented)\n초당 공격 횟수: 1.10\n"
+                  "--------\n홈: S S\n--------\n물리 피해 30% 증가 (rune)\n")
+        report = gear_report({"weapon1": weapon})
+        self.assertIn("물리 피해 30% 증가 (룬)", report)
+        self.assertIn("소켓 2개 (룬 박힘)", report)
+        self.assertNotIn("홈: S S", report)

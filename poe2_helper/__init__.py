@@ -5,5 +5,5 @@
 ``v<버전>`` 태그를 푸시하면 된다(CI 가 태그와 이 값이 같은지 검사한다).
 """
 
-__version__ = "1.7.18"
+__version__ = "1.7.19"
 __all__ = ["data", "items", "evaluate", "present", "samples", "updater"]
