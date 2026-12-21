@@ -140,25 +140,51 @@ def _settings_path() -> str:
     return path
 
 
-def _load_settings() -> dict:
-    path = _settings_path()
-    if not path or not os.path.exists(path):
-        return {}
+def _read_settings_file(path: str):
     try:
         with open(path, "r", encoding="utf-8") as fh:
             loaded = json.load(fh)
-        return loaded if isinstance(loaded, dict) else {}
+        return loaded if isinstance(loaded, dict) else None
     except (OSError, ValueError):
+        return None
+
+
+def _load_settings() -> dict:
+    path = _settings_path()
+    if not path:
         return {}
+    # 본 파일이 깨졌으면(저장 중 종료·정전 등) 백업에서 되살린다.
+    # 등록 장비·체크가 통째로 날아가는 것을 막기 위해서다.
+    for candidate in (path, path + ".bak"):
+        if os.path.exists(candidate):
+            loaded = _read_settings_file(candidate)
+            if loaded is not None:
+                return loaded
+    return {}
 
 
 def _save_settings(settings: dict) -> None:
     path = _settings_path()
     if not path:
         return
+    # 본 파일에 바로 쓰면 쓰는 도중 죽었을 때 파일이 반쪽으로 남아
+    # 다음 실행에서 설정이 전부 초기화된다. 임시 파일에 다 쓴 뒤
+    # 한 번에 교체하고, 성공한 내용을 백업으로도 남긴다.
+    tmp = path + ".tmp"
     try:
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(settings, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return
+    try:
+        shutil.copyfile(path, path + ".bak")
     except OSError:
         pass
 
