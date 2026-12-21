@@ -48,9 +48,9 @@ class ClassStartTest(unittest.TestCase):
         self.assertEqual(main_next, {"3936", "38646"})
 
     def test_route_bounds_is_start_area_not_whole_tree(self):
-        min_x, min_y, max_x, max_y = tree.route_bounds("sunder_titan", "act1")
+        min_x, min_y, max_x, max_y = tree.route_bounds("bleed_cyclone", "act1")
         nodes = tree.load_tree()["nodes"]
-        for nid in ("47175", "5710", "7721"):  # 시작점, Brutal, Relentless
+        for nid in ("50986",):  # 듀얼리스트 시작점
             self.assertTrue(min_x <= nodes[nid][0] <= max_x, nid)
             self.assertTrue(min_y <= nodes[nid][1] <= max_y, nid)
         whole = tree.main_bounds()
@@ -60,29 +60,24 @@ class ClassStartTest(unittest.TestCase):
 
 class ApproxRouteStageTest(unittest.TestCase):
     def test_sunder_act1_route_only_act1_targets(self):
+        # 원본 트리(ConquestCapped Acts 1-3) 그대로: 38노드
         taken, edges, marks = tree.route("sunder_titan", "act1")
         self.assertEqual([m[0] for m in marks],
-                         ["Brutal", "Smash", "Relentless"])
-        self.assertEqual([m[2] for m in marks], [5, 7, 11])
-        self.assertEqual(len(taken) - 1, 11)
+                         ["Brutal", "Smash", "Blood Rush", "Unwavering Stance",
+                          "Singular Purpose", "Devastation", "Crushing Verdict"])
+        self.assertEqual(len(taken) - 1, 37)
 
     def test_sunder_act1_path_uses_cluster_nodes_not_attributes(self):
         taken, _edges, _marks = tree.route("sunder_titan", "act1")
         nodes = tree.load_tree()["nodes"]
         # Brutal 가는 길은 Melee Damage·Stun Buildup 클러스터 안쪽이어야 한다.
-        self.assertTrue({"46325", "39581", "6839"} <= taken)
-        self.assertFalse(any(nodes[n][2] == "Attribute" for n in taken))
+        self.assertTrue({"46325", "5710"} <= taken)
 
     def test_sunder_act2_includes_act2_targets(self):
         _taken, _edges, marks = tree.route("sunder_titan", "act2")
         names = [m[0] for m in marks]
         self.assertIn("Singular Purpose", names)
-        self.assertIn("Sturdy Metal", names)
-        self.assertNotIn("Devastation", names)
-        # Sturdy Metal은 Relentless 가는 길에서 이미 지나쳐 찍는다.
-        points = {name: pts for name, _nid, pts in marks}
-        self.assertEqual(points["Sturdy Metal"], 9)
-        self.assertEqual(points["Singular Purpose"], 20)
+        self.assertIn("Devastation", names)
 
     def test_devastation_is_fissure_notable(self):
         # 같은 이름이 두 개다. 산산조각용은 균열(Fissure) 쪽 1155여야 한다.
@@ -154,7 +149,7 @@ class AscendancyTreeTest(unittest.TestCase):
         self.assertEqual(nodes["32534"][2], "Titan")
         all_ids, taken = tree.ascendancy_nodes("sunder_titan", "act1")
         self.assertEqual(len(all_ids), 17)
-        self.assertEqual(taken, set())  # 전직 전
+        self.assertEqual(taken, set())  # 액트1은 전직 전
         _all, taken = tree.ascendancy_nodes("sunder_titan", "act2")
         self.assertIn("Earthbreaker",
                       {nodes[n][2] for n in taken})

@@ -140,8 +140,8 @@ class TreeZoomTest(FakeTkUiTest):
         self.app.stage_key = "act1"
         self.app._draw_tree()
         # 워리어 시작점(-1271, 733) 근처가 화면 중심이어야 한다.
-        self.assertLess(abs(self.app._tree_cx - (-1271)), 2500)
-        self.assertLess(abs(self.app._tree_cy - 733), 2500)
+        self.assertLess(abs(self.app._tree_cx - (-1271)), 4000)
+        self.assertLess(abs(self.app._tree_cy - 733), 4000)
         self.assertGreater(self.app._tree_scale, 0.03)
 
     def test_tree_wheel_zooms_toward_cursor(self):

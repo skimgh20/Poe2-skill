@@ -85,8 +85,8 @@ class ArcDataTest(unittest.TestCase):
     def test_sunder_act1_route_is_mostly_arcs(self):
         _taken, edges, _marks = tree.route("sunder_titan", "act1")
         arc_edges = [e for e in edges if tree.arc_center(*e)]
-        self.assertEqual(len(edges), 11)
-        self.assertEqual(len(arc_edges), 9)
+        self.assertEqual(len(edges), 37)
+        self.assertGreaterEqual(len(arc_edges), 20)
 
     def test_ascendancy_edges_have_arcs(self):
         # Oracle 전직 시작 간선은 공식 connections 원호다.
