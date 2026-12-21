@@ -87,11 +87,9 @@ class OtherWarriorSupportsTest(unittest.TestCase):
         war_end = _skills(builds_extra.SHIELD_WALL_WARBRINGER, "act5_6")
         self.assertEqual(war_end["산산조각 (Sunder)"],
                          ["리그왈드의 흉포* (Rigwald's Ferocity)"])
+        # 액트 5·6 원본에는 산산조각이 없다. Maps 구성은 노트로만 (2026-12-21 기록).
         smith_end = _skills(builds_extra.SHIELD_WALL_SMITH, "act5_6")
-        self.assertEqual(smith_end["산산조각 (Sunder)"],
-                         ["지속시간 연장 II (Prolonged Duration II)",
-                          "빠른 공격 II (Rapid Attacks II)",
-                          "격노 III (Rage III)"])
+        self.assertNotIn("산산조각 (Sunder)", smith_end)
         for build in (builds_extra.SHIELD_WALL_WARBRINGER,
                       builds_extra.SHIELD_WALL_SMITH):
             for stage in ("act1", "act2", "act3_4"):

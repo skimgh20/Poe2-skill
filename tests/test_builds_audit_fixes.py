@@ -77,9 +77,10 @@ class MercenaryAuditTest(unittest.TestCase):
 
 class RangerHuntressAuditTest(unittest.TestCase):
     def test_ice_shot_no_early_tier2_and_no_key_label_bug(self):
+        # Maxroll 가이드 Level 15-30: 원소 병기 II가 맞다 (2026-12-21 기록).
         s = skills(b.ICE_SHOT_DEADEYE, "act2")
-        self.assertNotIn("원소 병기 II (Elemental Armament II)",
-                         s["얼음 화살 (Ice Shot)"])
+        self.assertIn("원소 병기 II (Elemental Armament II)",
+                      s["얼음 화살 (Ice Shot)"])
         self.assertNotIn("기회의 창 II (Window of Opportunity II)",
                          s["저격 (Snipe)"])
         self.assertNotIn("key_skill_level", b.ICE_SHOT_DEADEYE)
@@ -106,7 +107,8 @@ class RangerHuntressAuditTest(unittest.TestCase):
                       skills(b.COMPANION_SPIRIT_WALKER, "act3_4"))
 
     def test_lightning_spear_no_innervate_no_early_fork(self):
-        for stage in b.LIGHTNING_SPEAR_AMAZON["stages"]:
+        # Maxroll 가이드: 자극은 액트 4 Storm Lance/액트 5+ 번개 창부터 (2026-12-21 기록).
+        for stage in ("act1", "act2"):
             for sup in skills(b.LIGHTNING_SPEAR_AMAZON, stage).values():
                 self.assertNotIn("자극 (Innervate)", sup)
         self.assertNotIn("갈래 (Fork)",
@@ -132,8 +134,10 @@ class MonkShadowAuditTest(unittest.TestCase):
     def test_ice_strike_supports_on_right_skills(self):
         for stage in b.ICE_STRIKE_INVOKER["stages"]:
             s = skills(b.ICE_STRIKE_INVOKER, stage)
-            self.assertNotIn("원소 병기 II (Elemental Armament II)",
-                             s["얼음 타격 (Ice Strike)"])
+            # 가이드 ACT 2부터 얼음 타격에 원소 병기 II (2026-12-21 기록).
+            if stage in ("act2", "act3_4"):
+                self.assertIn("원소 병기 II (Elemental Armament II)",
+                              s["얼음 타격 (Ice Strike)"])
             self.assertNotIn("중량 (Heft)", s["폭풍의 종 (Tempest Bell)"])
         self.assertNotIn("격파 장법 (Shattering Palm)",
                          skills(b.ICE_STRIKE_INVOKER, "act2"))
@@ -156,10 +160,11 @@ class MonkShadowAuditTest(unittest.TestCase):
         for stage in b.DAGGER_ASSASSIN["stages"]:
             s = skills(b.DAGGER_ASSASSIN, stage)
             blade = s["밤의 칼날 (Blade of Night)"]
-            self.assertIn("흡혈 (Vampirism)", blade)
-            self.assertIn("빠른 공격 I (Rapid Attacks I)", blade)
             self.assertNotIn("은폐 (Conceal)", blade)
-        self.assertIn("밤의 장막* (Veil of Night)",
+        # 가이드 ACT 4: 기세/선대의 부름 I/빠른 공격 II (2026-12-21 기록).
+        blade34 = skills(b.DAGGER_ASSASSIN, "act3_4")["밤의 칼날 (Blade of Night)"]
+        self.assertIn("기세 (Momentum)", blade34)
+        self.assertIn("그림자 속으로* (Into the Shadows)",
                       " ".join(b.DAGGER_ASSASSIN["asc_order"]))
         self.assertIn("파편 덫 (Shrapnel Trap)",
                       skills(b.DAGGER_ASSASSIN, "act3_4"))
@@ -170,11 +175,12 @@ class DruidAuditTest(unittest.TestCase):
         s = skills(b.PLANT_ORACLE, "act3_4")
         self.assertNotIn("뼈 폭풍 (Bonestorm)", s)
         self.assertNotIn("전염 (Contagion)", s)
-        self.assertIn("북극성 I (Zenith I)", s["얽어매기 (Entangle)"])
-        self.assertIn("취약성 (Vulnerability)", s)
+        self.assertIn("북극성 II (Zenith II)", s["얽어매기 (Entangle)"])
+        self.assertNotIn("취약성 (Vulnerability)", s)
 
     def test_bear_walking_calamity_only_endgame(self):
-        for stage in ("act1", "act2", "act3_4"):
+        # Maxroll 가이드 Act 3+ 단계부터 걸어다니는 대재난 (2026-12-21 기록).
+        for stage in ("act1", "act2"):
             self.assertNotIn("걸어다니는 대재난 (Walking Calamity)",
                              skills(b.BEAR_SHAMAN, stage))
         self.assertIn("걸어다니는 대재난 (Walking Calamity)",
@@ -182,7 +188,7 @@ class DruidAuditTest(unittest.TestCase):
         # 보조 젬이 비어 있으면 안 된다.
         for stage in b.BEAR_SHAMAN["stages"]:
             for name, sup in skills(b.BEAR_SHAMAN, stage).items():
-                if "Maul" in name or "Rampage" in name:
+                if "Rampage" in name:  # Maul 맵 보조는 기록에 목록이 없어 비움
                     self.assertTrue(sup, f"{stage} {name}")
 
     def test_totem_transition_only_endgame(self):
