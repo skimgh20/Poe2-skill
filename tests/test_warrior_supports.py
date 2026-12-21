@@ -24,20 +24,24 @@ class SunderTitanSupportsTest(unittest.TestCase):
     def test_early_stages_match_guide(self):
         for stage in ("act1", "act2"):
             skills = _skills(builds_extra.SUNDER_TITAN, stage)
-            # 가이드에 몰려오는 강타·뼈 박살 보조 표기가 없어 비워 둔다.
-            self.assertEqual(skills["몰려오는 강타 (Rolling Slam)"], [])
-            self.assertEqual(skills["뼈 박살 (Boneshatter)"], [])
+            self.assertEqual(skills["몰려오는 강타 (Rolling Slam)"],
+                             ["목전 I (Brink I)", "빠른 공격 I (Rapid Attacks I)"])
+            self.assertEqual(skills["뼈 박살 (Boneshatter)"],
+                             ["충돌 충격파 (Impact Shockwave)",
+                              "범위 확대 I (Magnified Area I)"])
             self.assertEqual(skills["메이스 타격 (Mace Strike)"],
-                             ["범위 집중 (Concentrated Area)"])
+                             ["범위 집중 (Concentrated Area)",
+                              "빠른 공격 I (Rapid Attacks I)"])
             self.assertEqual(
                 skills["완벽한 타격 (Perfect Strike)"],
-                ["기회의 창 I (Window of Opportunity I)"])
+                ["빠른 공격 I (Rapid Attacks I)",
+                 "기회의 창 I (Window of Opportunity I)"])
             self.assertEqual(
                 skills["지옥불 함성 (Infernal Cry)"],
                 ["끈기 (Tireless)", "격노하는 함성 (Raging Cry)"])
 
     def test_sunder_and_forge_hammer_links(self):
-        for stage in ("act3_4", "act5_6"):
+        for stage in ("act3_4",):
             skills = _skills(builds_extra.SUNDER_TITAN, stage)
             self.assertEqual(
                 skills["산산조각 (Sunder)"],

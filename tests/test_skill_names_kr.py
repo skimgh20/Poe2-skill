@@ -63,7 +63,12 @@ class WarriorSkillNamesTest(unittest.TestCase):
                                "메아리치는 함성* (Echoing Cry)",
                                "위협* (Intimidate)",
                                "카옴의 광기* (Kaom's Madness)",
-                               "리그왈드의 흉포* (Rigwald's Ferocity)"}
+                               "리그왈드의 흉포* (Rigwald's Ferocity)",
+                               "덮치기* (Pounce)", "사나운 포효* (Ferocious Roar)", "조상의 함성* (Ancestral Cry)",
+                               "Close Combat II* → 카옴의 광기* (Kaom's Madness)",
+                               "Defy II*", "Close Combat II*", "Rage III*",
+                               "Efficiency II*", "Lifetap*", "Prolonged Duration II*",
+                               "Seismic Upheaval* → Vorana's Siege* 추가"}
                     if skill["name"] not in allowed:
                         self.assertNotIn("*", skill["name"], skill["name"])
                     for support in skill["supports"]:
@@ -121,6 +126,11 @@ class ExtraBuildSkillNamesTest(unittest.TestCase):
             "카옴의 광기* (Kaom's Madness)",
             "투영된 신기루* (Projected Mirage)",
             "튼튼한 토템 I* (Hardy Totems I)",
+            "덮치기* (Pounce)", "사나운 포효* (Ferocious Roar)", "조상의 함성* (Ancestral Cry)",
+            "Close Combat II* → 카옴의 광기* (Kaom's Madness)",
+            "Defy II*", "Close Combat II*", "Rage III*",
+            "Efficiency II*", "Lifetap*", "Prolonged Duration II*",
+            "Seismic Upheaval* → Vorana's Siege* 추가",
         })
         text = "\n".join(_all_text(b) for b in builds_extra.EXTRA_BUILDS)
         self.assertIn("짧은 퓨즈 II (Short Fuse II)", text)
